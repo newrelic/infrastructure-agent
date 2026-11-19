@@ -27,8 +27,11 @@ type Docker interface {
 	ContainerTop(containerID string) (titles []string, processes [][]string, err error)
 }
 
+// DockerClient keeps the Docker calls it needs as funcs instead of a *client.Client field. A
+// client type reachable from an interface value makes the linker keep all of its methods.
 type DockerClient struct {
-	client *client.Client
+	containerList func(ctx context.Context) ([]container.Summary, error)
+	containerTop  func(ctx context.Context, containerID string) ([]string, [][]string, error)
 }
 
 func (dc *DockerClient) Initialize(apiVersion string) (err error) {
@@ -36,34 +39,39 @@ func (dc *DockerClient) Initialize(apiVersion string) (err error) {
 		return ErrNoDockerd
 	}
 
-	dc.client, err = client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		return errors.Wrap(err, "failed to initialize docker client")
 	}
 
-	return
+	dc.containerList = func(ctx context.Context) ([]container.Summary, error) {
+		//nolint:exhaustruct // zero-value options is the intended default
+		result, err := cli.ContainerList(ctx, client.ContainerListOptions{})
+		if err != nil {
+			return nil, err //nolint:wrapcheck // passthrough from docker client
+		}
+
+		return result.Items, nil
+	}
+	dc.containerTop = func(ctx context.Context, containerID string) ([]string, [][]string, error) {
+		//nolint:exhaustruct // zero-value options is the intended default
+		body, err := cli.ContainerTop(ctx, containerID, client.ContainerTopOptions{})
+		if err != nil {
+			return nil, nil, err //nolint:wrapcheck // passthrough from docker client
+		}
+
+		return body.Titles, body.Processes, nil
+	}
+
+	return nil
 }
 
 func (dc *DockerClient) Containers() ([]container.Summary, error) {
-	//nolint:exhaustruct // zero-value options is the intended default
-	result, err := dc.client.ContainerList(context.Background(), client.ContainerListOptions{})
-	if err != nil {
-		return nil, err //nolint:wrapcheck // passthrough from docker client
-	}
-
-	return result.Items, nil
+	return dc.containerList(context.Background())
 }
 
 func (dc *DockerClient) ContainerTop(containerID string) (titles []string, processes [][]string, err error) {
-	//nolint:exhaustruct // zero-value options is the intended default
-	body, err := dc.client.ContainerTop(
-		context.Background(), containerID, client.ContainerTopOptions{},
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return body.Titles, body.Processes, nil
+	return dc.containerTop(context.Background(), containerID)
 }
 
 func IsDockerRunning() bool {
