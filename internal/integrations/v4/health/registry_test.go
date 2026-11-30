@@ -251,9 +251,9 @@ func TestRegistry_SatisfiesNarrowInterfaces(t *testing.T) {
 	inMemory := NewInMemoryRegistry()
 
 	var (
-		asReader   Reader   = inMemory
-		asWriter   Writer   = inMemory
-		asRegistry Registry = inMemory
+		asReader   HealthRegistryReader = inMemory
+		asWriter   HealthRegistryWriter = inMemory
+		asRegistry Registry             = inMemory
 	)
 
 	asWriter.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))

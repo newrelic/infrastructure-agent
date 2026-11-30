@@ -1,4 +1,4 @@
-// Copyright 2020 New Relic Corporation. All rights reserved.
+// Copyright 2026 New Relic Corporation. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
 // Package health implements an in-memory registry holding the latest health
@@ -13,25 +13,29 @@ import (
 // Entry is the health state of one integration instance at the last time
 // it was evaluated.
 type Entry struct {
-	Healthy            bool   `json:"healthy"`
-	Status             string `json:"status"`
-	LastError          string `json:"last_error"`
-	StartTimeUnixNano  int64  `json:"start_time_unix_nano"`
-	StatusTimeUnixNano int64  `json:"status_time_unix_nano"`
+	Healthy            bool   `json:"healthy"`               // whether the last recorded outcome was a success
+	Status             string `json:"status"`                // short human-readable status
+	LastError          string `json:"last_error"`            // last error observed, empty if none
+	StartTimeUnixNano  int64  `json:"start_time_unix_nano"`  // when tracking began
+	StatusTimeUnixNano int64  `json:"status_time_unix_nano"` // when this status was last updated
 }
 
-// Reader is the read-only half of Registry, so read-only consumers like
-// HTTP handlers can't accidentally write.
-type Reader interface {
+// HealthRegistryReader is the read-only half of Registry, so read-only
+// consumers like HTTP handlers can't accidentally write.
+//
+//nolint:revive
+type HealthRegistryReader interface {
 	Get(path, index string) (Entry, bool)
 	ListByPath(path string) (map[string]Entry, bool)
 	ListAll() map[string]map[string]Entry
 }
 
-// Writer is the write-only half of Registry, so write-only consumers like
-// the runner goroutines and the config-file watcher can't accidentally
-// read-and-branch on unrelated state.
-type Writer interface {
+// HealthRegistryWriter is the write-only half of Registry, so write-only
+// consumers like the runner goroutines and the config-file watcher can't
+// accidentally read-and-branch on unrelated state.
+//
+//nolint:revive
+type HealthRegistryWriter interface {
 	Record(path, index string, entry Entry)
 	Delete(path, index string)
 	DeletePath(path string)
@@ -39,10 +43,11 @@ type Writer interface {
 
 // Registry is the full read-write contract a health store satisfies.
 // Wiring code that constructs the store should depend on this; most other
-// consumers should depend on the narrower Reader or Writer instead.
+// consumers should depend on the narrower HealthRegistryReader or
+// HealthRegistryWriter instead.
 type Registry interface {
-	Reader
-	Writer
+	HealthRegistryReader
+	HealthRegistryWriter
 }
 
 // InMemoryRegistry is a Registry backed by a process-local map. It holds no
