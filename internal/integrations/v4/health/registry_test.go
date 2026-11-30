@@ -15,8 +15,8 @@ import (
 
 const testRedisConfigPath = "/etc/redis-config.yaml"
 
-func newTestEntry(healthy bool, status, lastError string) Entry {
-	return Entry{
+func newTestEntry(healthy bool, status, lastError string) HealthEntry {
+	return HealthEntry{
 		Healthy:            healthy,
 		Status:             status,
 		LastError:          lastError,
@@ -32,7 +32,7 @@ func TestRegistry_RecordAndGet(t *testing.T) {
 		name  string
 		path  string
 		index string
-		entry Entry
+		entry HealthEntry
 	}{
 		{
 			name:  "healthy entry",
@@ -52,7 +52,7 @@ func TestRegistry_RecordAndGet(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			registry := NewInMemoryRegistry()
+			registry := NewInMemoryHealthRegistry()
 			registry.Record(testCase.path, testCase.index, testCase.entry)
 
 			got, found := registry.Get(testCase.path, testCase.index)
@@ -65,7 +65,7 @@ func TestRegistry_RecordAndGet(t *testing.T) {
 func TestRegistry_GetMissing(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 
 	_, found := registry.Get("/does/not/exist.yaml", "1")
 	assert.False(t, found, "unknown path should not be found")
@@ -79,7 +79,7 @@ func TestRegistry_GetMissing(t *testing.T) {
 func TestRegistry_ListByPath(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	path := "/etc/newrelic-infra/integrations.d/redis-config.yaml"
 	registry.Record(path, "1", newTestEntry(true, "execution successfully", ""))
 	registry.Record(path, "2", newTestEntry(false, "reporting empty data", ""))
@@ -97,7 +97,7 @@ func TestRegistry_ListByPath(t *testing.T) {
 func TestRegistry_ListByPath_ReturnsCopy(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
 
 	instances, found := registry.ListByPath(testRedisConfigPath)
@@ -112,7 +112,7 @@ func TestRegistry_ListByPath_ReturnsCopy(t *testing.T) {
 func TestRegistry_ListAll(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
 	registry.Record("/etc/ibmmq-config.yaml", "1", newTestEntry(false, "", ""))
 
@@ -125,12 +125,12 @@ func TestRegistry_ListAll(t *testing.T) {
 func TestRegistry_ListAll_ReturnsCopy(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
 
 	all := registry.ListAll()
 	all[testRedisConfigPath]["1"] = newTestEntry(false, "", "")
-	all["/new-path.yaml"] = map[string]Entry{"1": newTestEntry(false, "", "")}
+	all["/new-path.yaml"] = map[string]HealthEntry{"1": newTestEntry(false, "", "")}
 
 	got, _ := registry.Get(testRedisConfigPath, "1")
 	assert.True(t, got.Healthy, "mutating the returned map must not affect the registry")
@@ -142,7 +142,7 @@ func TestRegistry_ListAll_ReturnsCopy(t *testing.T) {
 func TestRegistry_Delete(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
 	registry.Record(testRedisConfigPath, "2", newTestEntry(false, "", ""))
 
@@ -168,7 +168,7 @@ func TestRegistry_Delete(t *testing.T) {
 func TestRegistry_Delete_LastIndexRemovesPath(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
 
 	registry.Delete(testRedisConfigPath, "1")
@@ -184,7 +184,7 @@ func TestRegistry_Delete_LastIndexRemovesPath(t *testing.T) {
 func TestRegistry_Delete_UnknownPathOrIndexIsNoop(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
 
 	assert.NotPanics(t, func() {
@@ -199,7 +199,7 @@ func TestRegistry_Delete_UnknownPathOrIndexIsNoop(t *testing.T) {
 func TestRegistry_DeletePath(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
 	registry.Record(testRedisConfigPath, "2", newTestEntry(false, "", ""))
 	registry.Record("/etc/ibmmq-config.yaml", "1", newTestEntry(true, "", ""))
@@ -224,7 +224,7 @@ func TestRegistry_DeletePath(t *testing.T) {
 func TestRegistry_DeletePath_Unknown(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 
 	assert.NotPanics(t, func() {
 		registry.DeletePath("/unknown.yaml")
@@ -234,40 +234,21 @@ func TestRegistry_DeletePath_Unknown(t *testing.T) {
 func TestRegistry_ZeroValueIsUsable(t *testing.T) {
 	t.Parallel()
 
-	var registry InMemoryRegistry
+	var registry InMemoryHealthRegistry
 
 	assert.NotPanics(t, func() {
 		registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
-	}, "a zero-value InMemoryRegistry must self-initialize on first write")
+	}, "a zero-value InMemoryHealthRegistry must self-initialize on first write")
 
 	got, found := registry.Get(testRedisConfigPath, "1")
 	require.True(t, found)
 	assert.True(t, got.Healthy)
 }
 
-func TestRegistry_SatisfiesNarrowInterfaces(t *testing.T) {
-	t.Parallel()
-
-	inMemory := NewInMemoryRegistry()
-
-	var (
-		asReader   HealthRegistryReader = inMemory
-		asWriter   HealthRegistryWriter = inMemory
-		asRegistry Registry             = inMemory
-	)
-
-	asWriter.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
-
-	got, found := asReader.Get(testRedisConfigPath, "1")
-	require.True(t, found)
-	assert.True(t, got.Healthy)
-	assert.NotNil(t, asRegistry)
-}
-
 func TestRegistry_ConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryRegistry()
+	registry := NewInMemoryHealthRegistry()
 
 	const (
 		workerCount  = 50
@@ -286,7 +267,7 @@ func TestRegistry_ConcurrentAccess(t *testing.T) {
 
 			for iteration := range opsPerWorker {
 				index := strconv.Itoa(iteration%3 + 1)
-				registry.Record(path, index, Entry{
+				registry.Record(path, index, HealthEntry{
 					Healthy:            iteration%2 == 0,
 					Status:             "",
 					LastError:          "",

@@ -10,9 +10,11 @@ import (
 	"sync"
 )
 
-// Entry is the health state of one integration instance at the last time
-// it was evaluated.
-type Entry struct {
+// HealthEntry is the health state of one integration instance at the last
+// time it was evaluated.
+//
+//nolint:revive
+type HealthEntry struct {
 	Healthy            bool   `json:"healthy"`               // whether the last recorded outcome was a success
 	Status             string `json:"status"`                // short human-readable status
 	LastError          string `json:"last_error"`            // last error observed, empty if none
@@ -20,76 +22,55 @@ type Entry struct {
 	StatusTimeUnixNano int64  `json:"status_time_unix_nano"` // when this status was last updated
 }
 
-// HealthRegistryReader is the read-only half of Registry, so read-only
-// consumers like HTTP handlers can't accidentally write.
-//
-//nolint:revive
-type HealthRegistryReader interface {
-	Get(path, index string) (Entry, bool)
-	ListByPath(path string) (map[string]Entry, bool)
-	ListAll() map[string]map[string]Entry
-}
-
-// HealthRegistryWriter is the write-only half of Registry, so write-only
-// consumers like the runner goroutines and the config-file watcher can't
-// accidentally read-and-branch on unrelated state.
-//
-//nolint:revive
-type HealthRegistryWriter interface {
-	Record(path, index string, entry Entry)
+type healthRegistry interface {
+	Get(path, index string) (HealthEntry, bool)
+	ListByPath(path string) (map[string]HealthEntry, bool)
+	ListAll() map[string]map[string]HealthEntry
+	Record(path, index string, entry HealthEntry)
 	Delete(path, index string)
 	DeletePath(path string)
 }
 
-// Registry is the full read-write contract a health store satisfies.
-// Wiring code that constructs the store should depend on this; most other
-// consumers should depend on the narrower HealthRegistryReader or
-// HealthRegistryWriter instead.
-type Registry interface {
-	HealthRegistryReader
-	HealthRegistryWriter
-}
-
-// InMemoryRegistry is a Registry backed by a process-local map. It holds no
+// InMemoryHealthRegistry is backed by a process-local map. It holds no
 // state beyond the current process, and is cleared when the agent
-// restarts. The zero value is safe to use.
-type InMemoryRegistry struct {
+// restarts.
+type InMemoryHealthRegistry struct {
 	mu   sync.RWMutex
-	data map[string]map[string]Entry
+	data map[string]map[string]HealthEntry
 }
 
-var _ Registry = (*InMemoryRegistry)(nil)
+var _ healthRegistry = (*InMemoryHealthRegistry)(nil)
 
-// NewInMemoryRegistry returns an empty InMemoryRegistry.
-func NewInMemoryRegistry() *InMemoryRegistry {
-	return &InMemoryRegistry{
+// NewInMemoryHealthRegistry returns an empty InMemoryHealthRegistry.
+func NewInMemoryHealthRegistry() *InMemoryHealthRegistry {
+	return &InMemoryHealthRegistry{
 		mu:   sync.RWMutex{},
-		data: make(map[string]map[string]Entry),
+		data: make(map[string]map[string]HealthEntry),
 	}
 }
 
-func (r *InMemoryRegistry) Record(path, index string, entry Entry) {
+func (r *InMemoryHealthRegistry) Record(path, index string, entry HealthEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if r.data == nil {
-		r.data = make(map[string]map[string]Entry)
+		r.data = make(map[string]map[string]HealthEntry)
 	}
 
 	if r.data[path] == nil {
-		r.data[path] = make(map[string]Entry)
+		r.data[path] = make(map[string]HealthEntry)
 	}
 
 	r.data[path][index] = entry
 }
 
-func (r *InMemoryRegistry) Get(path, index string) (Entry, bool) {
+func (r *InMemoryHealthRegistry) Get(path, index string) (HealthEntry, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	instances, found := r.data[path]
 	if !found {
-		var empty Entry
+		var empty HealthEntry
 
 		return empty, false
 	}
@@ -101,7 +82,7 @@ func (r *InMemoryRegistry) Get(path, index string) (Entry, bool) {
 
 // ListByPath returns a copy, safe for the caller to mutate without
 // affecting the registry.
-func (r *InMemoryRegistry) ListByPath(path string) (map[string]Entry, bool) {
+func (r *InMemoryHealthRegistry) ListByPath(path string) (map[string]HealthEntry, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -110,7 +91,7 @@ func (r *InMemoryRegistry) ListByPath(path string) (map[string]Entry, bool) {
 		return nil, false
 	}
 
-	out := make(map[string]Entry, len(instances))
+	out := make(map[string]HealthEntry, len(instances))
 	maps.Copy(out, instances)
 
 	return out, true
@@ -118,14 +99,14 @@ func (r *InMemoryRegistry) ListByPath(path string) (map[string]Entry, bool) {
 
 // ListAll returns a copy, safe for the caller to mutate without affecting
 // the registry.
-func (r *InMemoryRegistry) ListAll() map[string]map[string]Entry {
+func (r *InMemoryHealthRegistry) ListAll() map[string]map[string]HealthEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	out := make(map[string]map[string]Entry, len(r.data))
+	out := make(map[string]map[string]HealthEntry, len(r.data))
 
 	for path, instances := range r.data {
-		copied := make(map[string]Entry, len(instances))
+		copied := make(map[string]HealthEntry, len(instances))
 		maps.Copy(copied, instances)
 
 		out[path] = copied
@@ -136,7 +117,7 @@ func (r *InMemoryRegistry) ListAll() map[string]map[string]Entry {
 
 // Delete also removes path itself once its last instance is gone, so an
 // empty path doesn't linger in ListAll.
-func (r *InMemoryRegistry) Delete(path, index string) {
+func (r *InMemoryHealthRegistry) Delete(path, index string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -154,7 +135,7 @@ func (r *InMemoryRegistry) Delete(path, index string) {
 
 // DeletePath is used both when path's config file is deleted outright, and
 // to clear path's instances ahead of re-indexing on a config reload.
-func (r *InMemoryRegistry) DeletePath(path string) {
+func (r *InMemoryHealthRegistry) DeletePath(path string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
