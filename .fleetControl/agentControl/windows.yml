@@ -96,12 +96,6 @@ deployment:
         nr-winpkg.exe:
           kind: file
           copy_from_file: ${nr-sub:packages.infra-agent.dir}\\integrations\\nr-winpkg.exe
-        nri-winservices.exe:
-          kind: file
-          copy_from_file: ${nr-sub:packages.infra-agent.dir}\\integrations\\nri-winservices.exe
-        windows_exporter.exe:
-          kind: file
-          copy_from_file: ${nr-sub:packages.infra-agent.dir}\\integrations\\windows_exporter.exe
         # nrjmx, a JMX bridge used by JMX-based OHIs: the jar and its wrapper script, which must stay side by side
         # and next to the integrations. Java must be reachable by the integration through PATH.
         nrjmx.jar:
