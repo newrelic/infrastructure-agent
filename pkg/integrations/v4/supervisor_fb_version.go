@@ -17,7 +17,13 @@ import (
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/logs"
 )
 
-const fbVersionTimeout = 5 * time.Second
+const (
+	fbVersionTimeout = 5 * time.Second
+	// fbVersionWaitDelay bounds the wait for the output pipes after the timeout kills the process.
+	// A wrapper script can leave a child process holding the pipes open, and without it the
+	// timeout would not be honored.
+	fbVersionWaitDelay = time.Second
+)
 
 // fbMigrationDocURL points to the guide for migrating Fluent Bit classic configuration to YAML.
 // TODO: placeholder, replace with the final documentation link.
@@ -80,6 +86,7 @@ func ParseFBVersion(output string) (FBVersion, error) {
 type fbVersionDetector struct {
 	lock       sync.Mutex
 	cache      map[string]cachedFBVersion
+	timeout    time.Duration
 	runVersion func(ctx ctx2.Context, exePath string) ([]byte, error)
 }
 
@@ -91,9 +98,13 @@ type cachedFBVersion struct {
 
 func newFBVersionDetector() *fbVersionDetector {
 	return &fbVersionDetector{
-		cache: map[string]cachedFBVersion{},
+		cache:   map[string]cachedFBVersion{},
+		timeout: fbVersionTimeout,
 		runVersion: func(ctx ctx2.Context, exePath string) ([]byte, error) {
-			return exec.CommandContext(ctx, exePath, "--version").CombinedOutput() //nolint:gosec
+			cmd := exec.CommandContext(ctx, exePath, "--version") //nolint:gosec
+			cmd.WaitDelay = fbVersionWaitDelay
+
+			return cmd.CombinedOutput()
 		},
 	}
 }
@@ -111,7 +122,7 @@ func (d *fbVersionDetector) Detect(exePath string) (FBVersion, error) {
 		return cached.version, nil
 	}
 
-	ctx, cancel := ctx2.WithTimeout(ctx2.Background(), fbVersionTimeout)
+	ctx, cancel := ctx2.WithTimeout(ctx2.Background(), d.timeout)
 	defer cancel()
 
 	output, err := d.runVersion(ctx, exePath)
