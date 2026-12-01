@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -332,4 +333,41 @@ func TestFBVersionDetector_Errors(t *testing.T) {
 	detector.runVersion = func(_ ctx2.Context, _ string) ([]byte, error) { return []byte("unexpected"), nil }
 	_, err = detector.Detect(exePath)
 	require.ErrorIs(t, err, errFbVersionNotFound)
+}
+
+func TestFBVersionDetector_TimeoutIsHonoredWithChildProcess(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script")
+	}
+
+	// the shell keeps a sleeping child alive that holds the output pipe, like a wrapper script would
+	exePath := filepath.Join(t.TempDir(), "fluent-bit")
+	script := "#!/bin/sh\nsleep 20\necho 'Fluent Bit v5.1.2'\n"
+	require.NoError(t, os.WriteFile(exePath, []byte(script), 0o700)) //nolint:gosec
+
+	detector := newFBVersionDetector()
+	detector.timeout = 300 * time.Millisecond
+
+	start := time.Now()
+	_, err := detector.Detect(exePath)
+
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second, "the timeout must not wait for the child process")
+}
+
+func TestFBVersionDetector_UnparsableOutput(t *testing.T) {
+	t.Parallel()
+
+	exePath := filepath.Join(t.TempDir(), "fluent-bit")
+	require.NoError(t, os.WriteFile(exePath, []byte("bin"), 0o600))
+
+	for _, output := range []string{"", "garbage", "fluent-bit 5.1.2", "Fluent Bit v5.1"} {
+		detector := newFBVersionDetector()
+		detector.runVersion = func(_ ctx2.Context, _ string) ([]byte, error) { return []byte(output), nil }
+
+		_, err := detector.Detect(exePath)
+		require.ErrorIs(t, err, errFbVersionNotFound, "output %q", output)
+	}
 }
