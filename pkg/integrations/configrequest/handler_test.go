@@ -186,6 +186,7 @@ func Test_unrestrictedParent_keepsChildOwnUser(t *testing.T) {
 	assert.Equal(t, "postgres", entry.Definition.ExecutorConfig.User)
 }
 
+//nolint:paralleltest,exhaustruct,exhaustruct_v5 // table-less test, same style as the rest of the file
 func Test_childInheritsParentHealthKey(t *testing.T) {
 	configProtocolQueue := make(chan Entry, 10)
 	terminateDefinitionQueue := make(chan string, 10)
@@ -202,6 +203,7 @@ func Test_childInheritsParentHealthKey(t *testing.T) {
 	handleFunction(cfg, cache.CreateCache(), integration.Definition{HealthKey: parentKey})
 
 	require.Len(t, configProtocolQueue, 2)
+
 	for len(configProtocolQueue) > 0 {
 		entry := <-configProtocolQueue
 		assert.Equal(t, parentKey, entry.Definition.HealthKey, "child shares its parent's health key")

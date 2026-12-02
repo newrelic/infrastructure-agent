@@ -15,10 +15,10 @@ const (
 	// Annotation keys set by the discovery backends on each match.
 	annotationContainerName = "containerName"
 	annotationPodName       = "podName"
+	// Kubernetes discovery (nri-discovery-kubernetes) has used both spellings.
+	annotationNamespaceName = "namespaceName"
+	annotationNamespace     = "namespace"
 )
-
-// Kubernetes discovery (nri-discovery-kubernetes) has used both spellings.
-var namespaceAnnotations = []string{"namespaceName", "namespace"}
 
 // DiscoveryIdentity returns the prefix identifying which discovered target
 // produced an error: pod and namespace for Kubernetes, container name for
@@ -30,7 +30,7 @@ func DiscoveryIdentity(discoveryType string, annotations map[string]string) stri
 	}
 
 	if pod := lookup(annotations, annotationPodName); pod != "" {
-		namespace := firstNonEmpty(annotations, namespaceAnnotations)
+		namespace := firstNonEmpty(annotations, annotationNamespaceName, annotationNamespace)
 
 		return fmt.Sprintf("[pod=%s namespace=%s] ", pod, namespace)
 	}
@@ -49,7 +49,7 @@ func DiscoveryIdentity(discoveryType string, annotations map[string]string) stri
 	return "[" + strings.Join(pairs, " ") + "] "
 }
 
-func firstNonEmpty(values map[string]string, keys []string) string {
+func firstNonEmpty(values map[string]string, keys ...string) string {
 	for _, key := range keys {
 		if value := lookup(values, key); value != "" {
 			return value

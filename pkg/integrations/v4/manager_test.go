@@ -181,19 +181,26 @@ func TestManager_StartIntegrations(t *testing.T) {
 	require.Equal(t, "goodbye", metric["value"])
 }
 
+//nolint:paralleltest,exhaustruct,exhaustruct_v5 // shares the package fixtures with the sequential tests
 func TestManager_SetHealthWriter_AppliesToAlreadyLoadedGroups(t *testing.T) {
 	dir, err := tempFiles(map[string]string{"v4-integrations.yaml": v4File})
 	require.NoError(t, err)
+
 	defer removeTempFiles(t, dir)
 
 	// the groups are loaded by NewManager, before the health writer can be set
 	emitter := &testemit.RecordEmitter{}
-	mgr := NewManager(ManagerConfig{ConfigPaths: []string{dir}, PassthroughEnvironment: passthroughEnv}, config.NewPathLoader(), emitter, integration.ErrLookup, definitionQ, configEntryQ, track.NewTracker(nil), host.IDLookup{})
+	mgr := NewManager(
+		ManagerConfig{ConfigPaths: []string{dir}, PassthroughEnvironment: passthroughEnv},
+		config.NewPathLoader(), emitter, integration.ErrLookup, definitionQ, configEntryQ,
+		track.NewTracker(nil), host.IDLookup{},
+	)
 	registry := health.NewInMemoryHealthRegistry()
 	mgr.SetHealthWriter(registry)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
 	go mgr.Start(ctx)
 
 	// both instances of the file report their health under "<path>/<1-based index>"

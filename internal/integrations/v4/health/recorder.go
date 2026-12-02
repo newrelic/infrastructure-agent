@@ -48,15 +48,15 @@ type Recorder struct {
 	roundSawData int
 }
 
-// NewRecorder returns a Recorder writing to w under key. It returns nil
-// (a no-op Recorder) when w is nil or key has no path.
-func NewRecorder(w Writer, key Key) *Recorder {
-	if w == nil || key.Path == "" {
+// NewRecorder returns a Recorder writing to writer under key. It returns nil
+// (a no-op Recorder) when writer is nil or key has no path.
+func NewRecorder(writer Writer, key Key) *Recorder {
+	if writer == nil || key.Path == "" {
 		return nil
 	}
 
 	return &Recorder{
-		writer:       w,
+		writer:       writer,
 		key:          key,
 		now:          time.Now,
 		mu:           sync.Mutex{},

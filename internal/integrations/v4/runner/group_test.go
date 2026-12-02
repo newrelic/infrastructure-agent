@@ -454,6 +454,7 @@ func Test_parseSDKFields(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest,exhaustruct,exhaustruct_v5 // shares the package fixtures with the sequential tests
 func TestNewLoadFn_setsHealthKeyPerInstance(t *testing.T) {
 	loader := NewLoadFn(config2.YAML{
 		Integrations: []config2.ConfigEntry{

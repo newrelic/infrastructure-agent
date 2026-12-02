@@ -111,6 +111,7 @@ func NewRunner(
 	for _, opt := range opts {
 		opt(r)
 	}
+
 	if r.definition.HealthKey != nil {
 		r.health = health.NewRecorder(r.healthWriter, *r.definition.HealthKey)
 	}
@@ -297,10 +298,13 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 	wg.Add(len(outputs) * 3)
 	for _, out := range outputs {
 		o := out
+
 		identity := ""
+
 		if matches != nil {
 			identity = health.DiscoveryIdentity(string(discoveryInfo.Type), o.ExtraLabels)
 		}
+
 		go func(txn instrumentation.Transaction) {
 			defer wg.Done()
 			r.handleLines(ctx, o.Receive.Stdout, o.ExtraLabels, o.EntityRewrite)
@@ -313,6 +317,7 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 
 		go func(txn instrumentation.Transaction) {
 			defer wg.Done()
+
 			r.handleErrors(ctx, r.recordExit(ctx, o.Receive.Errors, identity))
 		}(txn)
 	}
@@ -350,7 +355,9 @@ func (r *runner) recordExit(ctx context.Context, errs <-chan error, discoveryIde
 			if err == nil {
 				continue
 			}
+
 			r.health.Failed(discoveryIdentity, helpers.ObfuscateSensitiveDataFromError(err).Error())
+
 			select {
 			case forwarded <- err:
 			case <-ctx.Done():
@@ -495,6 +502,7 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 		if err != nil {
 			// an emit failure is an agent-side problem: it's not recorded as integration health
 			llog.WithError(err).Warn("Cannot emit integration payload")
+
 			if len(bytes.TrimSpace(line)) > 0 { // blank lines aren't data
 				r.health.DataSeen()
 			}

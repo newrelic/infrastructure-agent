@@ -9,6 +9,15 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// shared by the health tests.
+const (
+	testCommandDiscovery = "command"
+	testPodName          = "podName"
+	testRedisName        = "redis"
+	testNamespace        = "prod"
+	testPodRedis0        = "redis-0"
+)
+
 func TestDiscoveryIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -22,26 +31,26 @@ func TestDiscoveryIdentity(t *testing.T) {
 		{"empty annotations", "docker", map[string]string{}, ""},
 		{
 			"kubernetes pod and namespace",
-			"command",
-			map[string]string{"podName": "redis-0", "namespaceName": "prod", "image": "redis"},
+			testCommandDiscovery,
+			map[string]string{testPodName: testPodRedis0, "namespaceName": testNamespace, "image": testRedisName},
 			"[pod=redis-0 namespace=prod] ",
 		},
 		{
 			"kubernetes alternative namespace key",
-			"command",
-			map[string]string{"podName": "redis-0", "namespace": "staging"},
+			testCommandDiscovery,
+			map[string]string{testPodName: testPodRedis0, "namespace": "staging"},
 			"[pod=redis-0 namespace=staging] ",
 		},
 		{
 			"kubernetes keys flattened with a prefix",
-			"command",
+			testCommandDiscovery,
 			map[string]string{"k8s.podName": "redis-0", "k8s.namespaceName": "prod"},
 			"[pod=redis-0 namespace=prod] ",
 		},
 		{
 			"docker container name",
 			"docker",
-			map[string]string{"containerName": "redis", "containerId": "abc"},
+			map[string]string{"containerName": testRedisName, "containerId": "abc"},
 			"[container=redis] ",
 		},
 		{

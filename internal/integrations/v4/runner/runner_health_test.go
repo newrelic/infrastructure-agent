@@ -3,10 +3,12 @@
 
 //go:build linux || darwin
 
+//nolint:exhaustruct,exhaustruct_v5
 package runner
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -25,15 +27,23 @@ import (
 )
 
 const (
-	healthTestPath  = "/etc/newrelic-infra/integrations.d/test-config.yml"
-	healthTestIndex = "2"
+	healthTestPath     = "/etc/newrelic-infra/integrations.d/test-config.yml"
+	healthTestIndex    = "2"
+	healthTestInstance = "foo"
+
+	// discoveryYAML is a discovery source running the given command, matching any "name".
+	discoveryYAML = "---\ndiscovery:\n  ttl: 0\n  command:\n    exec: %s\n    match:\n      name: /./\n"
 )
 
-// runOnce executes a single-run integration entry and returns the health registry it wrote to.
-func runOnceWithHealth(t *testing.T, cfgEntry config.ConfigEntry) *health.InMemoryHealthRegistry {
+// runOnceWithHealth executes a single-run integration entry and returns the health registry it wrote to.
+func runOnceWithHealth(
+	t *testing.T,
+	cfgEntry config.ConfigEntry,
+	dSources *databind.Sources,
+) *health.InMemoryHealthRegistry {
 	t.Helper()
 
-	cfgEntry.InstanceName = "foo"
+	cfgEntry.InstanceName = healthTestInstance
 	cfgEntry.Interval = "0"
 
 	def, err := integration.NewDefinition(cfgEntry, integration.ErrLookup, nil, nil)
@@ -43,7 +53,7 @@ func runOnceWithHealth(t *testing.T, cfgEntry config.ConfigEntry) *health.InMemo
 
 	registry := health.NewInMemoryHealthRegistry()
 	runner := NewRunner(
-		def, &testemit.RecordEmitter{}, nil, nil,
+		def, &testemit.RecordEmitter{}, dSources, nil,
 		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
 		WithHealthWriter(registry),
 	)
@@ -56,7 +66,26 @@ func runOnceWithHealth(t *testing.T, cfgEntry config.ConfigEntry) *health.InMemo
 	return registry
 }
 
+// runWithDiscoveryCommand runs an integration using ${discovery.name} with a discovery source running command.
+func runWithDiscoveryCommand(t *testing.T, command string) health.HealthEntry {
+	t.Helper()
+
+	dSources, err := databind.LoadYAML(fmt.Appendf(nil, discoveryYAML, command))
+	require.NoError(t, err)
+
+	registry := runOnceWithHealth(t, config.ConfigEntry{
+		Exec: testhelp.Command(fixtures.IntegrationScript, "${discovery.name}"),
+	}, dSources)
+
+	entry, found := registry.Get(healthTestPath, healthTestIndex)
+	require.True(t, found)
+
+	return entry
+}
+
 func Test_runner_health(t *testing.T) {
+	t.Parallel()
+
 	cases := []struct {
 		name    string
 		entry   config.ConfigEntry
@@ -99,7 +128,9 @@ func Test_runner_health(t *testing.T) {
 
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			registry := runOnceWithHealth(t, testCase.entry)
+			t.Parallel()
+
+			registry := runOnceWithHealth(t, testCase.entry, nil)
 
 			entry, found := registry.Get(healthTestPath, healthTestIndex)
 			require.True(t, found)
@@ -111,11 +142,13 @@ func Test_runner_health(t *testing.T) {
 }
 
 func Test_runner_health_stderrNeverWritesHealth(t *testing.T) {
+	t.Parallel()
+
 	// stderr output with a clean exit and no data is an empty report, never a failure.
 	registry := runOnceWithHealth(t, config.ConfigEntry{
 		Exec: testhelp.Command(fixtures.EchoFromEnv),
 		Env:  map[string]string{"STDERR_STRING": "something bad"},
-	})
+	}, nil)
 
 	entry, found := registry.Get(healthTestPath, healthTestIndex)
 	require.True(t, found)
@@ -124,8 +157,10 @@ func Test_runner_health_stderrNeverWritesHealth(t *testing.T) {
 }
 
 func Test_runner_health_disabledWithoutWriter(t *testing.T) {
+	t.Parallel()
+
 	def, err := integration.NewDefinition(config.ConfigEntry{
-		InstanceName: "foo",
+		InstanceName: healthTestInstance,
 		Interval:     "0",
 		Exec:         testhelp.Command(fixtures.IntegrationScript, "bar"),
 	}, integration.ErrLookup, nil, nil)
@@ -139,65 +174,21 @@ func Test_runner_health_disabledWithoutWriter(t *testing.T) {
 }
 
 func Test_runner_health_discoveryWithoutMatchesIsNeverExecuted(t *testing.T) {
+	t.Parallel()
+
 	// a discovery command that returns no matches at all
-	dSources, err := databind.LoadYAML([]byte("---\ndiscovery:\n  ttl: 0\n  command:\n    exec: echo []\n    match:\n      name: /./\n"))
-	require.NoError(t, err)
+	entry := runWithDiscoveryCommand(t, "echo []")
 
-	def, err := integration.NewDefinition(config.ConfigEntry{
-		InstanceName: "foo",
-		Interval:     "0",
-		Exec:         testhelp.Command(fixtures.IntegrationScript, "${discovery.name}"),
-	}, integration.ErrLookup, nil, nil)
-	require.NoError(t, err)
-
-	def.HealthKey = &health.Key{Path: healthTestPath, Index: healthTestIndex}
-
-	registry := health.NewInMemoryHealthRegistry()
-	runner := NewRunner(
-		def, &testemit.RecordEmitter{}, dSources, nil,
-		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
-		WithHealthWriter(registry),
-	)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	runner.Run(ctx, nil, nil)
-
-	entry, found := registry.Get(healthTestPath, healthTestIndex)
-	require.True(t, found)
 	assert.True(t, entry.Healthy)
 	assert.Equal(t, health.StatusNeverExecuted, entry.Status)
 }
 
 func Test_runner_health_discoveryFailureIsRecordedAsFailed(t *testing.T) {
+	t.Parallel()
+
 	// a discovery command that exits with an error
-	dSources, err := databind.LoadYAML([]byte("---\ndiscovery:\n  ttl: 0\n  command:\n    exec: false\n    match:\n      name: /./\n"))
-	require.NoError(t, err)
+	entry := runWithDiscoveryCommand(t, "false")
 
-	def, err := integration.NewDefinition(config.ConfigEntry{
-		InstanceName: "foo",
-		Interval:     "0",
-		Exec:         testhelp.Command(fixtures.IntegrationScript, "${discovery.name}"),
-	}, integration.ErrLookup, nil, nil)
-	require.NoError(t, err)
-
-	def.HealthKey = &health.Key{Path: healthTestPath, Index: healthTestIndex}
-
-	registry := health.NewInMemoryHealthRegistry()
-	runner := NewRunner(
-		def, &testemit.RecordEmitter{}, dSources, nil,
-		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
-		WithHealthWriter(registry),
-	)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	runner.Run(ctx, nil, nil)
-
-	entry, found := registry.Get(healthTestPath, healthTestIndex)
-	require.True(t, found)
 	assert.False(t, entry.Healthy)
 	assert.Equal(t, health.StatusFailed, entry.Status)
 	assert.NotEmpty(t, entry.LastError)

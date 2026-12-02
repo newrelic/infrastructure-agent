@@ -137,9 +137,11 @@ func TestRecorder_StartTimeIsStable(t *testing.T) {
 	recorder := newTestRecorder(registry, key)
 
 	recorder.DataReceived()
+
 	first := entryOf(t, registry, key)
 
 	recorder.DataReceived()
+
 	second := entryOf(t, registry, key)
 
 	assert.Equal(t, first.StartTimeUnixNano, second.StartTimeUnixNano)
@@ -197,8 +199,11 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 
 	key := Key{Path: recPath, Index: recIndex}
 
-	k8sIdentity := DiscoveryIdentity("command", map[string]string{"podName": "redis-0", "namespaceName": "prod"})
-	dockerIdentity := DiscoveryIdentity("docker", map[string]string{"containerName": "redis"})
+	k8sIdentity := DiscoveryIdentity(
+		testCommandDiscovery,
+		map[string]string{testPodName: testPodRedis0, "namespaceName": testNamespace},
+	)
+	dockerIdentity := DiscoveryIdentity("docker", map[string]string{"containerName": testRedisName})
 
 	t.Run("all matches write to the same path+index", func(t *testing.T) {
 		t.Parallel()
@@ -320,6 +325,7 @@ func TestRecorder_CancelledContextAndNil(t *testing.T) {
 	assert.False(t, found, "recorder bound to a cancelled context must not resurrect the record")
 
 	var none *Recorder
+
 	assert.NotPanics(t, func() {
 		none.BeginRound()
 		none.DataReceived()
@@ -331,5 +337,5 @@ func TestRecorder_CancelledContextAndNil(t *testing.T) {
 	})
 
 	assert.Nil(t, NewRecorder(nil, key))
-	assert.Nil(t, NewRecorder(registry, Key{}))
+	assert.Nil(t, NewRecorder(registry, Key{Path: "", Index: ""}))
 }
