@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/fixtures"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/testhelp"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/testhelp/testemit"
@@ -451,4 +452,20 @@ func Test_parseSDKFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewLoadFn_setsHealthKeyPerInstance(t *testing.T) {
+	loader := NewLoadFn(config2.YAML{
+		Integrations: []config2.ConfigEntry{
+			{InstanceName: "first", Exec: testhelp.Command(fixtures.IntegrationScript, "a")},
+			{InstanceName: "second", Exec: testhelp.Command(fixtures.IntegrationScript, "b")},
+		},
+	}, nil)
+
+	gr, _, err := loader(integration.InstancesLookup{}, nil, "/etc/integrations.d/cfg.yml", nil, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, gr.integrations, 2)
+
+	assert.Equal(t, &health.Key{Path: "/etc/integrations.d/cfg.yml", Index: "1"}, gr.integrations[0].HealthKey)
+	assert.Equal(t, &health.Key{Path: "/etc/integrations.d/cfg.yml", Index: "2"}, gr.integrations[1].HealthKey)
 }
