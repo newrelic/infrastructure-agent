@@ -7,10 +7,15 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/newrelic/infrastructure-agent/pkg/helpers"
 )
 
 const (
 	dockerDiscoveryType = "docker"
+
+	// maxIdentityRunes caps the identity, as non Kubernetes/Docker backends can return many labels.
+	maxIdentityRunes = 200
 
 	// Annotation keys set by the discovery backends on each match.
 	annotationContainerName = "containerName"
@@ -23,8 +28,25 @@ const (
 // DiscoveryIdentity returns the prefix identifying which discovered target
 // produced an error: pod and namespace for Kubernetes, container name for
 // Docker, and the raw annotations for any other backend. It is empty for
-// entries that don't use discovery.
+// entries that don't use discovery. Sensitive values are obfuscated and the
+// result is length-capped, as it ends up in the health record.
 func DiscoveryIdentity(discoveryType string, annotations map[string]string) string {
+	description := describeTarget(discoveryType, annotations)
+	if description == "" {
+		return ""
+	}
+
+	description = helpers.ObfuscateSensitiveDataFromString(description)
+
+	if runes := []rune(description); len(runes) > maxIdentityRunes {
+		description = string(runes[:maxIdentityRunes]) + "..."
+	}
+
+	return "[" + description + "] "
+}
+
+// describeTarget returns the identity without brackets.
+func describeTarget(discoveryType string, annotations map[string]string) string {
 	if len(annotations) == 0 {
 		return ""
 	}
@@ -32,11 +54,11 @@ func DiscoveryIdentity(discoveryType string, annotations map[string]string) stri
 	if pod := lookup(annotations, annotationPodName); pod != "" {
 		namespace := firstNonEmpty(annotations, annotationNamespaceName, annotationNamespace)
 
-		return fmt.Sprintf("[pod=%s namespace=%s] ", pod, namespace)
+		return fmt.Sprintf("pod=%s namespace=%s", pod, namespace)
 	}
 
 	if name := annotations[annotationContainerName]; name != "" && discoveryType == dockerDiscoveryType {
-		return fmt.Sprintf("[container=%s] ", name)
+		return "container=" + name
 	}
 
 	pairs := make([]string, 0, len(annotations))
@@ -46,7 +68,7 @@ func DiscoveryIdentity(discoveryType string, annotations map[string]string) stri
 
 	sort.Strings(pairs)
 
-	return "[" + strings.Join(pairs, " ") + "] "
+	return strings.Join(pairs, " ")
 }
 
 func firstNonEmpty(values map[string]string, keys ...string) string {

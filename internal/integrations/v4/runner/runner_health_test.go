@@ -58,8 +58,9 @@ func runOnceWithHealth(
 		WithHealthWriter(registry),
 	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	// like in production, the context outlives Run: late process errors are still recorded.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
 
 	runner.Run(ctx, nil, nil)
 
@@ -139,6 +140,32 @@ func Test_runner_health(t *testing.T) {
 			assert.Equal(t, testCase.hasErr, entry.LastError != "")
 		})
 	}
+}
+
+func Test_runner_health_timeoutIsRecordedAsFailed(t *testing.T) {
+	t.Parallel()
+
+	// the timeout kills the process: it's an integration failure, unlike the runner being cancelled.
+	timeout := 200 * time.Millisecond
+	registry := runOnceWithHealth(t, config.ConfigEntry{
+		Exec:    config.ShlexOpt{"sleep", "5"},
+		Timeout: &timeout,
+	}, nil)
+
+	// execute returns as soon as the timeout expires, the kill error arrives right after.
+	var entry health.HealthEntry
+
+	require.Eventually(t, func() bool {
+		var found bool
+
+		entry, found = registry.Get(healthTestPath, healthTestIndex)
+
+		return found
+	}, 3*time.Second, 10*time.Millisecond)
+
+	assert.False(t, entry.Healthy)
+	assert.Equal(t, health.StatusFailed, entry.Status)
+	assert.NotEmpty(t, entry.LastError)
 }
 
 func Test_runner_health_stderrNeverWritesHealth(t *testing.T) {

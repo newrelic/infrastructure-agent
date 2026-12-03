@@ -4,6 +4,7 @@
 package health
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -68,4 +69,27 @@ func TestDiscoveryIdentity(t *testing.T) {
 			assert.Equal(t, testCase.expected, DiscoveryIdentity(testCase.discoveryType, testCase.annotations))
 		})
 	}
+}
+
+func TestDiscoveryIdentity_obfuscatesSecrets(t *testing.T) {
+	t.Parallel()
+
+	identity := DiscoveryIdentity("fargate", map[string]string{
+		"image":          testRedisName,
+		"label.password": "s3cr3t-value",
+		"command":        "redis-server --requirepass hunter2",
+	})
+
+	assert.NotContains(t, identity, "s3cr3t-value")
+	assert.NotContains(t, identity, "hunter2")
+	assert.True(t, strings.HasPrefix(identity, "[") && strings.HasSuffix(identity, "] "), identity)
+}
+
+func TestDiscoveryIdentity_isLengthCapped(t *testing.T) {
+	t.Parallel()
+
+	identity := DiscoveryIdentity("fargate", map[string]string{"labels": strings.Repeat("x", 5000)})
+
+	assert.LessOrEqual(t, len([]rune(identity)), maxIdentityRunes+len("[...] "))
+	assert.True(t, strings.HasSuffix(identity, "...] "), identity)
 }
