@@ -470,24 +470,34 @@ func TestIgnoredDevice(t *testing.T) {
 }
 
 func TestPopulateUsageOS_Inodes(t *testing.T) {
-	t.Run("inodes reported", func(t *testing.T) {
-		s := &Sample{}
-		populateUsageOS(&disk.UsageStat{InodesTotal: 100, InodesFree: 40, InodesUsed: 60, InodesUsedPercent: 60}, s)
+	t.Parallel()
 
-		require.NotNil(t, s.InodesTotal)
-		assert.EqualValues(t, 100, *s.InodesTotal)
-		assert.EqualValues(t, 40, *s.InodesFree)
-		assert.EqualValues(t, 60, *s.InodesUsed)
-		assert.EqualValues(t, 60, *s.InodesUsedPercent)
+	t.Run("inodes reported", func(t *testing.T) {
+		t.Parallel()
+
+		sample := &Sample{} //nolint:exhaustruct,exhaustruct_v5
+		populateUsageOS(
+			//nolint:exhaustruct,exhaustruct_v5
+			&disk.UsageStat{InodesTotal: 100, InodesFree: 40, InodesUsed: 60, InodesUsedPercent: 60},
+			sample,
+		)
+
+		require.NotNil(t, sample.InodesTotal)
+		assert.EqualValues(t, 100, *sample.InodesTotal)
+		assert.EqualValues(t, 40, *sample.InodesFree)
+		assert.EqualValues(t, 60, *sample.InodesUsed)
+		assert.InDelta(t, 60, *sample.InodesUsedPercent, 0.001)
 	})
 
 	t.Run("inodes not supported by filesystem (e.g. btrfs)", func(t *testing.T) {
-		s := &Sample{}
-		populateUsageOS(&disk.UsageStat{}, s)
+		t.Parallel()
 
-		assert.Nil(t, s.InodesTotal)
-		assert.Nil(t, s.InodesFree)
-		assert.Nil(t, s.InodesUsed)
-		assert.Nil(t, s.InodesUsedPercent)
+		sample := &Sample{}                        //nolint:exhaustruct,exhaustruct_v5
+		populateUsageOS(&disk.UsageStat{}, sample) //nolint:exhaustruct,exhaustruct_v5
+
+		assert.Nil(t, sample.InodesTotal)
+		assert.Nil(t, sample.InodesFree)
+		assert.Nil(t, sample.InodesUsed)
+		assert.Nil(t, sample.InodesUsedPercent)
 	})
 }
