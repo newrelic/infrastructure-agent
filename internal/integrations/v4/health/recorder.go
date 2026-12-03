@@ -11,7 +11,7 @@ import (
 
 // Statuses written to the registry.
 const (
-	StatusSuccess       = "execution successfully"
+	StatusSuccess       = "execution successful"
 	StatusFailed        = "execution failed"
 	StatusEmptyData     = "reporting empty data"
 	StatusNeverExecuted = "No integration execution recorded yet"
