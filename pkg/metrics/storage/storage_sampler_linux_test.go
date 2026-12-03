@@ -17,6 +17,7 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDeviceRegexp(t *testing.T) {
@@ -466,4 +467,27 @@ func TestIgnoredDevice(t *testing.T) {
 	assert.EqualValues(t, usageTotal1-usageFree1, *sample.UsedBytes)
 	assert.EqualValues(t, usageTotal1, *sample.TotalBytes)
 	assert.EqualValues(t, usageFree1, *sample.FreeBytes)
+}
+
+func TestPopulateUsageOS_Inodes(t *testing.T) {
+	t.Run("inodes reported", func(t *testing.T) {
+		s := &Sample{}
+		populateUsageOS(&disk.UsageStat{InodesTotal: 100, InodesFree: 40, InodesUsed: 60, InodesUsedPercent: 60}, s)
+
+		require.NotNil(t, s.InodesTotal)
+		assert.EqualValues(t, 100, *s.InodesTotal)
+		assert.EqualValues(t, 40, *s.InodesFree)
+		assert.EqualValues(t, 60, *s.InodesUsed)
+		assert.EqualValues(t, 60, *s.InodesUsedPercent)
+	})
+
+	t.Run("inodes not supported by filesystem (e.g. btrfs)", func(t *testing.T) {
+		s := &Sample{}
+		populateUsageOS(&disk.UsageStat{}, s)
+
+		assert.Nil(t, s.InodesTotal)
+		assert.Nil(t, s.InodesFree)
+		assert.Nil(t, s.InodesUsed)
+		assert.Nil(t, s.InodesUsedPercent)
+	})
 }
