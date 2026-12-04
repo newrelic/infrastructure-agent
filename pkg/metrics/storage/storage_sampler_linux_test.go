@@ -17,6 +17,7 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDeviceRegexp(t *testing.T) {
@@ -466,4 +467,37 @@ func TestIgnoredDevice(t *testing.T) {
 	assert.EqualValues(t, usageTotal1-usageFree1, *sample.UsedBytes)
 	assert.EqualValues(t, usageTotal1, *sample.TotalBytes)
 	assert.EqualValues(t, usageFree1, *sample.FreeBytes)
+}
+
+func TestPopulateUsageOS_Inodes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("inodes reported", func(t *testing.T) {
+		t.Parallel()
+
+		sample := &Sample{} //nolint:exhaustruct,exhaustruct_v5
+		populateUsageOS(
+			//nolint:exhaustruct,exhaustruct_v5
+			&disk.UsageStat{InodesTotal: 100, InodesFree: 40, InodesUsed: 60, InodesUsedPercent: 60},
+			sample,
+		)
+
+		require.NotNil(t, sample.InodesTotal)
+		assert.EqualValues(t, 100, *sample.InodesTotal)
+		assert.EqualValues(t, 40, *sample.InodesFree)
+		assert.EqualValues(t, 60, *sample.InodesUsed)
+		assert.InDelta(t, 60, *sample.InodesUsedPercent, 0.001)
+	})
+
+	t.Run("inodes not supported by filesystem (e.g. btrfs)", func(t *testing.T) {
+		t.Parallel()
+
+		sample := &Sample{}                        //nolint:exhaustruct,exhaustruct_v5
+		populateUsageOS(&disk.UsageStat{}, sample) //nolint:exhaustruct,exhaustruct_v5
+
+		assert.Nil(t, sample.InodesTotal)
+		assert.Nil(t, sample.InodesFree)
+		assert.Nil(t, sample.InodesUsed)
+		assert.Nil(t, sample.InodesUsedPercent)
+	})
 }

@@ -155,6 +155,11 @@ func populateSampleOS(_, _ *Sample) {
 
 // populateUsage copies the Usage Stats inside the destination sample, for those metrics that are exclusive of Linux
 func populateUsageOS(fsUsage *disk.UsageStat, dest *Sample) {
+	// Filesystems such as btrfs, vfat or overlay report no inode counts via statfs; omit instead of sending zeros.
+	if fsUsage.InodesTotal == 0 {
+		return
+	}
+
 	dest.InodesFree = &fsUsage.InodesFree
 	dest.InodesTotal = &fsUsage.InodesTotal
 	dest.InodesUsed = &fsUsage.InodesUsed
