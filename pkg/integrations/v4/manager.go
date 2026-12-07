@@ -20,6 +20,7 @@ import (
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/fs"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/runner"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/emitter"
@@ -100,6 +101,19 @@ type Manager struct {
 	handleConfig             configrequest.HandleFn
 	tracker                  *track.Tracker
 	idLookup                 host.IDLookup
+	healthWriter             health.Writer // optional: nil disables health recording
+}
+
+// SetHealthWriter enables integration health recording. It must be called before the manager starts.
+// It also applies to the groups NewManager has already loaded, and to the ones loaded later.
+func (mgr *Manager) SetHealthWriter(w health.Writer) {
+	mgr.healthWriter = w
+
+	for _, group := range mgr.runners.List() {
+		group.l.Lock()
+		group.runner.SetHealthWriter(w)
+		group.l.Unlock()
+	}
 }
 
 // groupContext pairs a runner.Group with its cancellation context
@@ -335,6 +349,7 @@ func (mgr *Manager) loadRunnerGroup(path string, cfg v4Config.YAML, cmdFF *runne
 		return nil, err
 	}
 
+	gr.SetHealthWriter(mgr.healthWriter)
 	mgr.featuresCache.Update(fc)
 
 	return newGroupContext(gr), nil
@@ -362,7 +377,10 @@ func (mgr *Manager) handleRequestsQueue(ctx context.Context) {
 			}
 		case entry := <-mgr.configEntryQueue:
 			ds, _ := entry.Databind.DataSources()
-			r := runner.NewRunner(entry.Definition, mgr.emitter, ds, nil, nil, nil, mgr.terminateDefinitionQueue, mgr.idLookup)
+			r := runner.NewRunner(
+				entry.Definition, mgr.emitter, ds, nil, nil, nil, mgr.terminateDefinitionQueue, mgr.idLookup,
+				runner.WithHealthWriter(mgr.healthWriter),
+			)
 			runCtx, pidWCh := mgr.tracker.Track(ctx, entry.Definition.Hash(), &entry.Definition)
 			go r.Run(runCtx, pidWCh, nil)
 
