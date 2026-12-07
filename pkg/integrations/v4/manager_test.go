@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/constants"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/testhelp"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/testhelp/testemit"
@@ -178,6 +179,39 @@ func TestManager_StartIntegrations(t *testing.T) {
 
 	metric = expectOneMetric(t, emitter, "goodbye-test")
 	require.Equal(t, "goodbye", metric["value"])
+}
+
+//nolint:paralleltest,exhaustruct,exhaustruct_v5 // shares the package fixtures with the sequential tests
+func TestManager_SetHealthWriter_AppliesToAlreadyLoadedGroups(t *testing.T) {
+	dir, err := tempFiles(map[string]string{"v4-integrations.yaml": v4File})
+	require.NoError(t, err)
+
+	defer removeTempFiles(t, dir)
+
+	// the groups are loaded by NewManager, before the health writer can be set
+	emitter := &testemit.RecordEmitter{}
+	mgr := NewManager(
+		ManagerConfig{ConfigPaths: []string{dir}, PassthroughEnvironment: passthroughEnv},
+		config.NewPathLoader(), emitter, integration.ErrLookup, definitionQ, configEntryQ,
+		track.NewTracker(nil), host.IDLookup{},
+	)
+	registry := health.NewInMemoryHealthRegistry()
+	mgr.SetHealthWriter(registry)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go mgr.Start(ctx)
+
+	// both instances of the file report their health under "<path>/<1-based index>"
+	require.Eventually(t, func() bool {
+		all := registry.ListAll()
+		for _, instances := range all {
+			return len(instances) == 2
+		}
+
+		return false
+	}, 10*time.Second, 50*time.Millisecond)
 }
 
 func removeTempFiles(t *testing.T, dir string) {

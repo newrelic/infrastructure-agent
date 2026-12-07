@@ -3,6 +3,9 @@
 package runner
 
 import (
+	"strconv"
+
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/cmdrequest"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/configrequest"
@@ -31,7 +34,7 @@ func NewLoadFn(cfg config2.YAML, agentAndCCFeatures *Features) LoadFn {
 		}
 		c = make(FeaturesCache)
 
-		for _, cfgEntry := range cfg.Integrations {
+		for idx, cfgEntry := range cfg.Integrations {
 			var template []byte
 			template, err = integration.LoadConfigTemplate(cfgEntry.TemplatePath, cfgEntry.Config)
 			if err != nil {
@@ -44,6 +47,11 @@ func NewLoadFn(cfg config2.YAML, agentAndCCFeatures *Features) LoadFn {
 					WithError(err).
 					Error("Failed to load integration definition")
 				return
+			}
+
+			if cfgPath != "" {
+				// 1-based position of the instance within its config file.
+				i.HealthKey = &health.Key{Path: cfgPath, Index: strconv.Itoa(idx + 1)}
 			}
 
 			if agentAndCCFeatures == nil {
