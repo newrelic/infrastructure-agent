@@ -1,4 +1,4 @@
-ARG base_image=alpine:3.24
+ARG base_image=alpine:3.25
 
 FROM $base_image AS core
 
