@@ -4,8 +4,10 @@ package runner
 
 import (
 	"context"
-	"github.com/newrelic/infrastructure-agent/pkg/entity/host"
 	"sync"
+
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
+	"github.com/newrelic/infrastructure-agent/pkg/entity/host"
 
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/pkg/databind/pkg/databind"
@@ -32,6 +34,12 @@ type Group struct {
 	configHandle         configrequest.HandleFn
 	terminateDefinitionQ chan string
 	idLookup             host.IDLookup
+	healthWriter         health.Writer // optional: nil disables health recording
+}
+
+// SetHealthWriter enables health recording for every integration of the group.
+func (g *Group) SetHealthWriter(w health.Writer) {
+	g.healthWriter = w
 }
 
 type runnerErrorHandler func(ctx context.Context, errs <-chan error)
@@ -65,7 +73,11 @@ func NewGroup(
 // provided context
 func (g *Group) Run(ctx context.Context) (hasStartedAnyOHI bool) {
 	for _, integr := range g.integrations {
-		go NewRunner(integr, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle, g.terminateDefinitionQ, g.idLookup).Run(ctx, nil, nil)
+		r := NewRunner(
+			integr, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle,
+			g.terminateDefinitionQ, g.idLookup, WithHealthWriter(g.healthWriter),
+		)
+		go r.Run(ctx, nil, nil)
 		hasStartedAnyOHI = true
 	}
 
@@ -80,7 +92,10 @@ func (g *Group) RunOnce(ctx context.Context) {
 		integrationDef.Interval = 0
 		wg.Add(1)
 		go func(definition integration.Definition) {
-			r := NewRunner(definition, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle, g.terminateDefinitionQ, g.idLookup)
+			r := NewRunner(
+				definition, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle,
+				g.terminateDefinitionQ, g.idLookup, WithHealthWriter(g.healthWriter),
+			)
 			r.Run(ctx, nil, nil)
 			wg.Done()
 		}(integrationDef)
