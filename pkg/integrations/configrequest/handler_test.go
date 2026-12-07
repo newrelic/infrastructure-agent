@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/cache"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
@@ -183,4 +184,28 @@ func Test_unrestrictedParent_keepsChildOwnUser(t *testing.T) {
 
 	entry := <-configProtocolQueue
 	assert.Equal(t, "postgres", entry.Definition.ExecutorConfig.User)
+}
+
+//nolint:paralleltest,exhaustruct,exhaustruct_v5 // table-less test, same style as the rest of the file
+func Test_childInheritsParentHealthKey(t *testing.T) {
+	configProtocolQueue := make(chan Entry, 10)
+	terminateDefinitionQueue := make(chan string, 10)
+	il := integration.InstancesLookup{
+		ByName: func(_ string) (string, error) { return "/path/to/nri-child", nil },
+	}
+	handleFunction := NewHandleFn(configProtocolQueue, terminateDefinitionQueue, il, log.WithComponent("LogTester"))
+
+	payload := []byte(fmt.Sprintf(commonConfig, `{ "name": "nri-1"}, { "name": "nri-2"} `))
+	cfg, err := cfgprotocol.GetConfigProtocolBuilder(payload).Build()
+	require.NoError(t, err)
+
+	parentKey := &health.Key{Path: "/etc/integrations.d/parent.yml", Index: "3"}
+	handleFunction(cfg, cache.CreateCache(), integration.Definition{HealthKey: parentKey})
+
+	require.Len(t, configProtocolQueue, 2)
+
+	for len(configProtocolQueue) > 0 {
+		entry := <-configProtocolQueue
+		assert.Equal(t, parentKey, entry.Definition.HealthKey, "child shares its parent's health key")
+	}
 }
