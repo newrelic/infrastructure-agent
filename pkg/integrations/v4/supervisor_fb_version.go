@@ -101,7 +101,7 @@ func newFBVersionDetector() *fbVersionDetector {
 		cache:   map[string]cachedFBVersion{},
 		timeout: fbVersionTimeout,
 		runVersion: func(ctx ctx2.Context, exePath string) ([]byte, error) {
-			cmd := exec.CommandContext(ctx, exePath, "--version") //nolint:gosec
+			cmd := exec.CommandContext(ctx, exePath, "--version")
 			cmd.WaitDelay = fbVersionWaitDelay
 
 			return cmd.CombinedOutput()

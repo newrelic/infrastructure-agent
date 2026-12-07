@@ -18,6 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const goosWindows = "windows"
+
 func TestParseFBVersion(t *testing.T) {
 	t.Parallel()
 
@@ -338,7 +340,7 @@ func TestFBVersionDetector_Errors(t *testing.T) {
 func TestFBVersionDetector_TimeoutIsHonoredWithChildProcess(t *testing.T) {
 	t.Parallel()
 
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		t.Skip("uses a shell script")
 	}
 
