@@ -17,6 +17,7 @@ import (
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/newrelic/infrastructure-agent/internal/agent/status"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/emitter"
 	"github.com/newrelic/infrastructure-agent/pkg/log"
@@ -38,10 +39,24 @@ const (
 
 const readinessProbeTimeout = time.Second * 5
 
+// Route and query parameters of the integrations health endpoint.
+const (
+	statusHealthIntegrationsAPIPath = "/v1/status/health/integrations"
+	healthPathQueryParam            = "path"
+	healthIndexQueryParam           = "index"
+)
+
 var ErrURLUnreachable = errors.New("cannot reach url")
 
 type responseError struct {
 	Error string `json:"error"`
+}
+
+// IntegrationsHealthReader is the read-only view of the health registry that the status API needs.
+type IntegrationsHealthReader interface {
+	Get(path, index string) (health.HealthEntry, bool)
+	ListByPath(path string) (map[string]health.HealthEntry, bool)
+	ListAll() map[string]map[string]health.HealthEntry
 }
 
 // Server runtime for status API server.
@@ -55,6 +70,8 @@ type Server struct {
 	statusReadyCh chan struct{}
 	ingestReadyCh chan struct{}
 	timeout       time.Duration
+	// integrationsHealth is nil unless integrations_health_enabled is set; see EnableIntegrationsHealth.
+	integrationsHealth IntegrationsHealthReader
 }
 
 // ComponentConfig stores configuration for a server component.
@@ -110,6 +127,10 @@ func NewServer(r status.Reporter, em emitter.Emitter) (*Server, error) {
 		statusReadyCh: make(chan struct{}),
 		timeout:       readinessProbeTimeout,
 	}, nil
+}
+
+func (s *Server) EnableIntegrationsHealth(reader IntegrationsHealthReader) {
+	s.integrationsHealth = reader
 }
 
 // Serve serves status API requests and ingest.
@@ -169,13 +190,7 @@ func (s *Server) serveStatus(_ context.Context) error {
 			"address": s.Status.address,
 		}).Debug("Status API starting listening.")
 
-		router := httprouter.New()
-		// read only API
-		router.GET(statusAPIPathReady, s.handleReady)
-		router.GET(statusEntityAPIPath, s.handleEntity)
-		router.GET(statusAPIPath, s.handle(false))
-		router.GET(statusOnlyErrorsAPIPath, s.handle(true))
-		router.GET(statusHealthAPIPath, s.handleHealth)
+		router := s.statusRouter()
 		// local only API
 		err := http.ListenAndServe(s.Status.address, router)
 		statusServerErr <- err
@@ -190,6 +205,23 @@ func (s *Server) serveStatus(_ context.Context) error {
 	}()
 
 	return s.waitUntilReadyOrError(s.Status.address, statusAPIPathReady, s.Status.tls.enabled, s.Status.tls.validateClient, statusServerErr)
+}
+
+// statusRouter maps the status API paths to their handlers.
+func (s *Server) statusRouter() *httprouter.Router {
+	router := httprouter.New()
+	// read only API
+	router.GET(statusAPIPathReady, s.handleReady)
+	router.GET(statusEntityAPIPath, s.handleEntity)
+	router.GET(statusAPIPath, s.handle(false))
+	router.GET(statusOnlyErrorsAPIPath, s.handle(true))
+	router.GET(statusHealthAPIPath, s.handleHealth)
+
+	if s.integrationsHealth != nil {
+		router.GET(statusHealthIntegrationsAPIPath, s.handleIntegrationsHealth)
+	}
+
+	return router
 }
 
 // serveIngest creates and starts an HTTP server handling ingestAPIPathReady and ingestAPIPath using Config.Ingest
@@ -371,6 +403,69 @@ func (s *Server) handleHealth(writer http.ResponseWriter, _ *http.Request, _ htt
 		writer.WriteHeader(http.StatusInternalServerError)
 
 		return
+	}
+}
+
+// handleIntegrationsHealth serves the health records of the integration instances, at three levels of detail:
+//
+//	/v1/status/health/integrations                      every config file:   {path: {index: entry}}
+//	/v1/status/health/integrations?path=P               one config file:     {index: entry}
+//	/v1/status/health/integrations?path=P&index=I       one instance:        entry
+//
+// It answers 404 when the requested path, or index within it, has no record, and 400 when index comes without path.
+func (s *Server) handleIntegrationsHealth(writer http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+	query := r.URL.Query()
+	path, index := query.Get(healthPathQueryParam), query.Get(healthIndexQueryParam)
+	hasPath, hasIndex := query.Has(healthPathQueryParam), query.Has(healthIndexQueryParam)
+
+	switch {
+	case hasIndex && !hasPath:
+		s.writeJSON(writer, http.StatusBadRequest, responseError{
+			Error: fmt.Sprintf("%q requires %q", healthIndexQueryParam, healthPathQueryParam),
+		})
+	case hasIndex:
+		entry, found := s.integrationsHealth.Get(path, index)
+		if !found {
+			s.writeJSON(writer, http.StatusNotFound, responseError{
+				Error: fmt.Sprintf("no health record for index %q of path %q", index, path),
+			})
+
+			return
+		}
+
+		s.writeJSON(writer, http.StatusOK, entry)
+	case hasPath:
+		entries, found := s.integrationsHealth.ListByPath(path)
+		if !found {
+			s.writeJSON(writer, http.StatusNotFound, responseError{
+				Error: fmt.Sprintf("no health records for path %q", path),
+			})
+
+			return
+		}
+
+		s.writeJSON(writer, http.StatusOK, entries)
+	default:
+		s.writeJSON(writer, http.StatusOK, s.integrationsHealth.ListAll())
+	}
+}
+
+// writeJSON encodes body before writing anything, so an encoding failure can still become a clean 500.
+func (s *Server) writeJSON(writer http.ResponseWriter, statusCode int, body any) {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		s.logger.WithError(err).Warn("couldn't encode response")
+		writer.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
+	writer.Header().Set("Content-Type", "application/json; charset=UTF-8")
+	writer.WriteHeader(statusCode)
+
+	_, err = writer.Write(payload)
+	if err != nil {
+		s.logger.WithError(err).Warn("cannot write response")
 	}
 }
 

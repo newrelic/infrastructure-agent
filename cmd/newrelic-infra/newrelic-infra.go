@@ -37,6 +37,7 @@ import (
 	"github.com/newrelic/infrastructure-agent/internal/feature_flags"
 	"github.com/newrelic/infrastructure-agent/internal/httpapi"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/files"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/v3legacy"
 	"github.com/newrelic/infrastructure-agent/internal/socketapi"
@@ -393,6 +394,12 @@ func initializeAgentAndRun(c *config.Config, logFwCfg config.LogForward) error {
 		agt.Context.IDLookup(),
 	)
 
+	// Per-instance integration health, only when integrations_health_enabled is enabled.
+	var healthRegistry *health.InMemoryHealthRegistry
+	if c.IntegrationsHealthEnabled {
+		healthRegistry = health.NewInMemoryHealthRegistry()
+	}
+
 	// Command channel handlers
 	backoffSecsC := make(chan int, 1) // 1 won't block on initial cmd-channel fetch
 	boHandler := ccBackoff.NewHandler(backoffSecsC)
@@ -447,6 +454,10 @@ func initializeAgentAndRun(c *config.Config, logFwCfg config.LogForward) error {
 			if err != nil {
 				aslog.WithError(err).Error("cannot run api server")
 			} else {
+				if healthRegistry != nil {
+					apiSrv.EnableIntegrationsHealth(healthRegistry)
+				}
+
 				go apiSrv.Serve(agt.Context.Ctx)
 			}
 		}
