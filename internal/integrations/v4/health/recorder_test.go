@@ -17,7 +17,7 @@ const (
 	recIndex = "1"
 )
 
-func newTestRecorder(registry *InMemoryHealthRegistry, key Key) *Recorder {
+func newTestRecorder(registry *InMemoryRegistry, key Key) *Recorder {
 	recorder := NewRecorder(registry, key)
 	tick := int64(0)
 	recorder.now = func() time.Time {
@@ -29,7 +29,7 @@ func newTestRecorder(registry *InMemoryHealthRegistry, key Key) *Recorder {
 	return recorder
 }
 
-func entryOf(t *testing.T, registry *InMemoryHealthRegistry, key Key) HealthEntry {
+func entryOf(t *testing.T, registry *InMemoryRegistry, key Key) Entry {
 	t.Helper()
 
 	entry, found := registry.Get(key.Path, key.Index)
@@ -83,17 +83,6 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 			lastErr: "",
 		},
 		{
-			name: "emit failure is counted as data but not recorded as healthy",
-			events: func(r *Recorder) {
-				r.BeginRound()
-				r.DataSeen()
-				r.EndRound()
-			},
-			healthy: false,
-			status:  "", // nothing written at all, see assertion below
-			lastErr: "",
-		},
-		{
 			name: "never executed",
 			events: func(r *Recorder) {
 				r.BeginRound()
@@ -109,15 +98,8 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			registry := NewInMemoryHealthRegistry()
+			registry := NewInMemoryRegistry()
 			testCase.events(newTestRecorder(registry, key))
-
-			if testCase.status == "" {
-				_, found := registry.Get(key.Path, key.Index)
-				assert.False(t, found)
-
-				return
-			}
 
 			entry := entryOf(t, registry, key)
 			assert.Equal(t, testCase.healthy, entry.Healthy)
@@ -132,7 +114,7 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 func TestRecorder_StartTimeIsStable(t *testing.T) {
 	t.Parallel()
 
-	registry := NewInMemoryHealthRegistry()
+	registry := NewInMemoryRegistry()
 	key := Key{Path: recPath, Index: recIndex}
 	recorder := newTestRecorder(registry, key)
 
@@ -152,7 +134,7 @@ func TestRecorder_StickyFailure(t *testing.T) {
 	t.Parallel()
 
 	key := Key{Path: recPath, Index: recIndex}
-	registry := NewInMemoryHealthRegistry()
+	registry := NewInMemoryRegistry()
 	recorder := newTestRecorder(registry, key)
 
 	// a failure followed by a late success within the same round stays failed.
@@ -181,7 +163,7 @@ func TestRecorder_FailureAfterSuccessInSameRound(t *testing.T) {
 	t.Parallel()
 
 	key := Key{Path: recPath, Index: recIndex}
-	registry := NewInMemoryHealthRegistry()
+	registry := NewInMemoryRegistry()
 	recorder := newTestRecorder(registry, key)
 
 	recorder.BeginRound()
@@ -208,7 +190,7 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 	t.Run("all matches write to the same path+index", func(t *testing.T) {
 		t.Parallel()
 
-		registry := NewInMemoryHealthRegistry()
+		registry := NewInMemoryRegistry()
 		recorder := newTestRecorder(registry, key)
 
 		recorder.BeginRound()
@@ -224,7 +206,7 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 	t.Run("last_error carries the identity of the failing match", func(t *testing.T) {
 		t.Parallel()
 
-		registry := NewInMemoryHealthRegistry()
+		registry := NewInMemoryRegistry()
 		recorder := newTestRecorder(registry, key)
 
 		recorder.BeginRound()
@@ -246,7 +228,7 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 	t.Run("data from one match avoids empty report for the whole round", func(t *testing.T) {
 		t.Parallel()
 
-		registry := NewInMemoryHealthRegistry()
+		registry := NewInMemoryRegistry()
 		recorder := newTestRecorder(registry, key)
 
 		recorder.BeginRound()
@@ -261,7 +243,7 @@ func TestRecorder_ConfigProtocolParentAndChildShareKey(t *testing.T) {
 	t.Parallel()
 
 	key := Key{Path: recPath, Index: recIndex}
-	registry := NewInMemoryHealthRegistry()
+	registry := NewInMemoryRegistry()
 
 	// the child gets its own recorder (own round state) built from the parent's key.
 	parent := newTestRecorder(registry, key)
@@ -288,7 +270,7 @@ func TestRecorder_ChildDataMasksParentCrash(t *testing.T) {
 
 	// accepted trade-off in the CDD: a child reporting real data can mask a parent that already crashed.
 	key := Key{Path: recPath, Index: recIndex}
-	registry := NewInMemoryHealthRegistry()
+	registry := NewInMemoryRegistry()
 	parent := newTestRecorder(registry, key)
 	child := newTestRecorder(registry, key)
 
@@ -308,7 +290,7 @@ func TestRecorder_CancelledContextAndNil(t *testing.T) {
 	t.Parallel()
 
 	key := Key{Path: recPath, Index: recIndex}
-	registry := NewInMemoryHealthRegistry()
+	registry := NewInMemoryRegistry()
 	recorder := newTestRecorder(registry, key)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -329,7 +311,6 @@ func TestRecorder_CancelledContextAndNil(t *testing.T) {
 	assert.NotPanics(t, func() {
 		none.BeginRound()
 		none.DataReceived()
-		none.DataSeen()
 		none.Failed("", "x")
 		none.NeverExecuted()
 		none.EndRound()

@@ -40,7 +40,7 @@ func runOnceWithHealth(
 	t *testing.T,
 	cfgEntry config.ConfigEntry,
 	dSources *databind.Sources,
-) *health.InMemoryHealthRegistry {
+) *health.InMemoryRegistry {
 	t.Helper()
 
 	cfgEntry.InstanceName = healthTestInstance
@@ -51,7 +51,7 @@ func runOnceWithHealth(
 
 	def.HealthKey = &health.Key{Path: healthTestPath, Index: healthTestIndex}
 
-	registry := health.NewInMemoryHealthRegistry()
+	registry := health.NewInMemoryRegistry()
 	runner := NewRunner(
 		def, &testemit.RecordEmitter{}, dSources, nil,
 		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
@@ -68,7 +68,7 @@ func runOnceWithHealth(
 }
 
 // runWithDiscoveryCommand runs an integration using ${discovery.name} with a discovery source running command.
-func runWithDiscoveryCommand(t *testing.T, command string) health.HealthEntry {
+func runWithDiscoveryCommand(t *testing.T, command string) health.Entry {
 	t.Helper()
 
 	dSources, err := databind.LoadYAML(fmt.Appendf(nil, discoveryYAML, command))
@@ -116,6 +116,20 @@ func Test_runner_health(t *testing.T) {
 			hasErr:  false,
 		},
 		{
+			name:    "empty report: clean exit with unparsable output",
+			entry:   config.ConfigEntry{Exec: config.ShlexOpt{"echo", "ERROR: cannot connect"}},
+			healthy: false,
+			status:  health.StatusEmptyData,
+			hasErr:  false,
+		},
+		{
+			name:    "failure: executable not found",
+			entry:   config.ConfigEntry{Exec: config.ShlexOpt{"/definitely/not/here/nri-missing"}},
+			healthy: false,
+			status:  health.StatusFailed,
+			hasErr:  true,
+		},
+		{
 			name: "never executed: when condition not met",
 			entry: config.ConfigEntry{
 				Exec: testhelp.Command(fixtures.IntegrationScript, "bar"),
@@ -153,7 +167,7 @@ func Test_runner_health_timeoutIsRecordedAsFailed(t *testing.T) {
 	}, nil)
 
 	// execute returns as soon as the timeout expires, the kill error arrives right after.
-	var entry health.HealthEntry
+	var entry health.Entry
 
 	require.Eventually(t, func() bool {
 		var found bool

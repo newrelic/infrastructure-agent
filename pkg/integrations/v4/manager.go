@@ -101,13 +101,20 @@ type Manager struct {
 	handleConfig             configrequest.HandleFn
 	tracker                  *track.Tracker
 	idLookup                 host.IDLookup
-	healthWriter             health.Writer // optional: nil disables health recording
+	healthStore              HealthStore // optional: nil disables health recording
+}
+
+// HealthStore is the health registry as the manager needs it: its runners write the records, and the manager
+// removes the records of a config file whose integrations it stops.
+type HealthStore interface {
+	health.Writer
+	DeletePath(path string)
 }
 
 // SetHealthWriter enables integration health recording. It must be called before the manager starts.
 // It also applies to the groups NewManager has already loaded, and to the ones loaded later.
-func (mgr *Manager) SetHealthWriter(w health.Writer) {
-	mgr.healthWriter = w
+func (mgr *Manager) SetHealthWriter(w HealthStore) {
+	mgr.healthStore = w
 
 	for _, group := range mgr.runners.List() {
 		group.l.Lock()
@@ -349,7 +356,7 @@ func (mgr *Manager) loadRunnerGroup(path string, cfg v4Config.YAML, cmdFF *runne
 		return nil, err
 	}
 
-	gr.SetHealthWriter(mgr.healthWriter)
+	gr.SetHealthWriter(mgr.healthStore)
 	mgr.featuresCache.Update(fc)
 
 	return newGroupContext(gr), nil
@@ -379,7 +386,7 @@ func (mgr *Manager) handleRequestsQueue(ctx context.Context) {
 			ds, _ := entry.Databind.DataSources()
 			r := runner.NewRunner(
 				entry.Definition, mgr.emitter, ds, nil, nil, nil, mgr.terminateDefinitionQueue, mgr.idLookup,
-				runner.WithHealthWriter(mgr.healthWriter),
+				runner.WithHealthWriter(mgr.healthStore),
 			)
 			runCtx, pidWCh := mgr.tracker.Track(ctx, entry.Definition.Hash(), &entry.Definition)
 			go r.Run(runCtx, pidWCh, nil)
@@ -513,6 +520,11 @@ func (mgr *Manager) stopRunnerGroup(fileName string) {
 			Info("integration file modified or deleted. Stopping running processes, if any")
 		ctx.stop()
 		mgr.runners.Remove(fileName)
+
+		if mgr.healthStore != nil {
+			// the stopped runners write no more: a deleted file leaves no records, and a reload re-records its instances.
+			mgr.healthStore.DeletePath(fileName)
+		}
 	}
 }
 
