@@ -500,12 +500,8 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 		payloadSize += len(line)
 		err := r.emitter.Emit(r.definition, extraLabels, entityRewrite, line)
 		if err != nil {
-			// an emit failure is an agent-side problem: it's not recorded as integration health
+			// mostly unparsable output: it isn't data, so a round with nothing else ends as "reporting empty data"
 			llog.WithError(err).Warn("Cannot emit integration payload")
-
-			if len(bytes.TrimSpace(line)) > 0 { // blank lines aren't data
-				r.health.DataSeen()
-			}
 		} else {
 			r.heartBeat()
 			r.health.DataReceived()

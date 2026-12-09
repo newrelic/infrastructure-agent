@@ -54,9 +54,9 @@ type responseError struct {
 
 // IntegrationsHealthReader is the read-only view of the health registry that the status API needs.
 type IntegrationsHealthReader interface {
-	Get(path, index string) (health.HealthEntry, bool)
-	ListByPath(path string) (map[string]health.HealthEntry, bool)
-	ListAll() map[string]map[string]health.HealthEntry
+	Get(path, index string) (health.Entry, bool)
+	ListByPath(path string) (map[string]health.Entry, bool)
+	ListAll() map[string]map[string]health.Entry
 }
 
 // Server runtime for status API server.
@@ -129,6 +129,7 @@ func NewServer(r status.Reporter, em emitter.Emitter) (*Server, error) {
 	}, nil
 }
 
+// EnableIntegrationsHealth serves the records of reader on the status API. It must be called before Serve.
 func (s *Server) EnableIntegrationsHealth(reader IntegrationsHealthReader) {
 	s.integrationsHealth = reader
 }

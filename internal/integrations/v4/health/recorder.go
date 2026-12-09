@@ -19,7 +19,7 @@ const (
 
 // Writer is the write side of the health registry that a Recorder needs.
 type Writer interface {
-	Record(path, index string, entry HealthEntry)
+	Record(path, index string, entry Entry)
 }
 
 // Key identifies the registry record an integration instance writes to:
@@ -113,16 +113,6 @@ func (r *Recorder) DataReceived() {
 	})
 }
 
-// DataSeen counts a data line without touching the record, for lines that
-// the integration did send but the agent failed to forward.
-func (r *Recorder) DataSeen() {
-	r.write(false, "", "", func() bool {
-		r.roundSawData++
-
-		return false
-	})
-}
-
 // Failed records a process error and locks the round as failed. lastError
 // must already be obfuscated; discoveryIdentity is prefixed to it.
 func (r *Recorder) Failed(discoveryIdentity, lastError string) {
@@ -164,7 +154,7 @@ func (r *Recorder) write(healthy bool, status, lastError string, guard func() bo
 		r.startTime = nowNano
 	}
 
-	r.writer.Record(r.key.Path, r.key.Index, HealthEntry{
+	r.writer.Record(r.key.Path, r.key.Index, Entry{
 		Healthy:            healthy,
 		Status:             status,
 		LastError:          lastError,

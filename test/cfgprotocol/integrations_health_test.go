@@ -115,7 +115,7 @@ func (suite *CfgProtocolTestSuite) createHealthAgentAndStart(statusPort int) *ag
 
 // getHealthByFile returns the reported health keyed by config file name, so the test doesn't depend on how the
 // config path is resolved.
-func getHealthByFile(collect require.TestingT, url string) map[string]map[string]health.HealthEntry {
+func getHealthByFile(collect require.TestingT, url string) map[string]map[string]health.Entry {
 	client := http.Client{Timeout: 5 * time.Second}
 
 	resp, err := client.Get(url) //nolint:noctx
@@ -125,10 +125,10 @@ func getHealthByFile(collect require.TestingT, url string) map[string]map[string
 
 	require.Equal(collect, http.StatusOK, resp.StatusCode)
 
-	var byPath map[string]map[string]health.HealthEntry
+	var byPath map[string]map[string]health.Entry
 	require.NoError(collect, json.NewDecoder(resp.Body).Decode(&byPath))
 
-	byFile := make(map[string]map[string]health.HealthEntry, len(byPath))
+	byFile := make(map[string]map[string]health.Entry, len(byPath))
 	for path, instances := range byPath {
 		byFile[filepath.Base(path)] = instances
 	}
