@@ -280,6 +280,7 @@ func TestManager_Health_RemovedInstanceLeavesNoRecord(t *testing.T) {
 
 	indexes := func() []string {
 		var found []string
+
 		for _, instances := range registry.ListAll() {
 			for index := range instances {
 				found = append(found, index)
