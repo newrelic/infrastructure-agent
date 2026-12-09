@@ -1,0 +1,6 @@
+# instance 1 reports data, instance 2 exits cleanly without reporting anything
+integrations:
+  - name: nri-flex
+    cli_args: ["-path", "testdata/payloads/health/nri-flex.json", "-sleepTime", "0s"]
+  - name: nri-flex
+    cli_args: ["-path", "testdata/payloads/health/empty.txt", "-sleepTime", "0s"]
