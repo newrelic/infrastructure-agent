@@ -5,6 +5,7 @@ package agent
 
 import (
 	"compress/gzip"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,7 +16,9 @@ import (
 	"github.com/newrelic/infrastructure-agent/internal/agent"
 	"github.com/newrelic/infrastructure-agent/internal/agent/cmdchannel/fflag"
 	"github.com/newrelic/infrastructure-agent/internal/feature_flags"
+	"github.com/newrelic/infrastructure-agent/internal/httpapi"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/files"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/v3legacy"
 	"github.com/newrelic/infrastructure-agent/pkg/config"
@@ -36,6 +39,13 @@ type Emulator struct {
 	agent          *agent.Agent
 	integrationCfg v4.ManagerConfig
 	tempDir        string
+	// statusPort > 0 enables integrations health and serves it on the status API, as main does.
+	statusPort int
+}
+
+// EnableIntegrationsHealth must be called before RunAgent. Health is served on the status API at port.
+func (ae *Emulator) EnableIntegrationsHealth(port int) {
+	ae.statusPort = port
 }
 
 func (ae *Emulator) ChannelHTTPRequests() chan http.Request {
@@ -111,8 +121,7 @@ func (ae *Emulator) RunAgent() error {
 	// queues config entries requests
 	configEntryQ := make(chan configrequest.Entry, 100)
 
-	ffRetriever := &feature_flags.FeatureFlagRetrieverMock{}
-	dmEmitter := dm.NewEmitter(ae.agent.GetContext(), dmSender, nil, ffRetriever)
+	dmEmitter := dm.NewEmitter(ae.agent.GetContext(), dmSender, nil, ffManager)
 
 	// track stoppable integrations
 	tracker := track.NewTracker(dmEmitter)
@@ -128,6 +137,21 @@ func (ae *Emulator) RunAgent() error {
 		tracker,
 		ae.agent.Context.IDLookup(),
 	)
+
+	if ae.statusPort > 0 {
+		registry := health.NewInMemoryHealthRegistry()
+		integrationManager.SetHealthWriter(registry)
+
+		apiSrv, srvErr := httpapi.NewServer(nil, integrationEmitter)
+		if srvErr != nil {
+			return fmt.Errorf("creating status API: %w", srvErr)
+		}
+
+		apiSrv.Status.Enable("localhost", ae.statusPort)
+		apiSrv.EnableIntegrationsHealth(registry)
+
+		go apiSrv.Serve(ae.agent.Context.Ctx)
+	}
 
 	// Start all plugins we want the agent to run.
 	if err = plugins.RegisterPlugins(ae.agent); err != nil {
