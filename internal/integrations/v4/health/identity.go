@@ -28,15 +28,13 @@ const (
 // DiscoveryIdentity returns the prefix identifying which discovered target
 // produced an error: pod and namespace for Kubernetes, container name for
 // Docker, and the raw annotations for any other backend. It is empty for
-// entries that don't use discovery. Sensitive values are obfuscated and the
-// result is length-capped, as it ends up in the health record.
+// entries that don't use discovery. The result is length-capped, as it ends up
+// in the health record.
 func DiscoveryIdentity(discoveryType string, annotations map[string]string) string {
 	description := describeTarget(discoveryType, annotations)
 	if description == "" {
 		return ""
 	}
-
-	description = helpers.ObfuscateSensitiveDataFromString(description)
 
 	if runes := []rune(description); len(runes) > maxIdentityRunes {
 		description = string(runes[:maxIdentityRunes]) + "..."
@@ -68,7 +66,9 @@ func describeTarget(discoveryType string, annotations map[string]string) string 
 
 	sort.Strings(pairs)
 
-	return strings.Join(pairs, " ")
+	// Only raw annotations can carry secrets. Pod, namespace and container names are object names, and the
+	// obfuscator would hide the token after any name containing "auth", "key", "cert"... (e.g. pod "redis-auth").
+	return helpers.ObfuscateSensitiveDataFromString(strings.Join(pairs, " "))
 }
 
 func firstNonEmpty(values map[string]string, keys ...string) string {
