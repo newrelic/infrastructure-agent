@@ -85,6 +85,18 @@ func TestDiscoveryIdentity_obfuscatesSecrets(t *testing.T) {
 	assert.True(t, strings.HasPrefix(identity, "[") && strings.HasSuffix(identity, "] "), identity)
 }
 
+func TestDiscoveryIdentity_keepsObjectNamesThatLookSensitive(t *testing.T) {
+	t.Parallel()
+
+	kubernetes := DiscoveryIdentity(testCommandDiscovery, map[string]string{
+		annotationPodName: "redis-auth", annotationNamespace: "keycloak",
+	})
+	assert.Equal(t, "[pod=redis-auth namespace=keycloak] ", kubernetes)
+
+	docker := DiscoveryIdentity(dockerDiscoveryType, map[string]string{annotationContainerName: "cert-manager"})
+	assert.Equal(t, "[container=cert-manager] ", docker)
+}
+
 func TestDiscoveryIdentity_isLengthCapped(t *testing.T) {
 	t.Parallel()
 
