@@ -186,10 +186,10 @@ func Test_runner_Run_handlesCfgProtocol(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 }
 
-//nolint:exhaustruct,funlen
+// Not parallel: it changes the global logger (output and hooks), which parallel tests are logging to.
+//
+//nolint:exhaustruct,funlen,paralleltest
 func Test_runner_Run_Integration_Log(t *testing.T) {
-	t.Parallel()
-
 	if runtime.GOOS == "windows" {
 		t.Skip()
 	}

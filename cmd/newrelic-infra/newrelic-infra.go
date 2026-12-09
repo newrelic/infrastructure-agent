@@ -280,13 +280,13 @@ var aslog = wlog.WithComponent("AgentService").WithFields(logrus.Fields{
 
 // newIntegrationsHealth returns nil when disabled. Otherwise the returned registry records the health of
 // the manager's integrations.
-func newIntegrationsHealth(enabled bool, mgr *v4.Manager) *health.InMemoryHealthRegistry {
+func newIntegrationsHealth(enabled bool, mgr *v4.Manager) *health.InMemoryRegistry {
 	if !enabled {
-		// a nil *InMemoryHealthRegistry must never reach SetHealthWriter: as a Writer it is non-nil and panics.
+		// a nil *InMemoryRegistry must never reach SetHealthWriter: as a Writer it is non-nil and panics.
 		return nil
 	}
 
-	registry := health.NewInMemoryHealthRegistry()
+	registry := health.NewInMemoryRegistry()
 	mgr.SetHealthWriter(registry)
 
 	return registry
@@ -408,7 +408,12 @@ func initializeAgentAndRun(c *config.Config, logFwCfg config.LogForward) error {
 		agt.Context.IDLookup(),
 	)
 
-	healthRegistry := newIntegrationsHealth(c.IntegrationsHealthEnabled, integrationManager)
+	if c.IntegrationsHealthEnabled && !c.StatusServerEnabled {
+		aslog.Warn("integrations_health_enabled has no effect unless status_server_enabled is set too.")
+	}
+
+	// health is only served by the status server: without it, recording would be wasted work.
+	healthRegistry := newIntegrationsHealth(c.IntegrationsHealthEnabled && c.StatusServerEnabled, integrationManager)
 
 	// Command channel handlers
 	backoffSecsC := make(chan int, 1) // 1 won't block on initial cmd-channel fetch

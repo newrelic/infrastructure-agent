@@ -7,10 +7,9 @@ import (
 	"sync"
 
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
-	"github.com/newrelic/infrastructure-agent/pkg/entity/host"
-
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/pkg/databind/pkg/databind"
+	"github.com/newrelic/infrastructure-agent/pkg/entity/host"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/cmdrequest"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/configrequest"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/emitter"
