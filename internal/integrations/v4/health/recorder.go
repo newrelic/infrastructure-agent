@@ -19,7 +19,7 @@ const (
 
 // Writer is the write side of the health registry that a Recorder needs.
 type Writer interface {
-	Record(path, index string, entry HealthEntry)
+	Record(path, index string, entry Entry)
 }
 
 // Key identifies the registry record an integration instance writes to:
@@ -43,7 +43,7 @@ type Recorder struct {
 
 	mu           sync.Mutex
 	startTime    int64
-	ctx          context.Context //nolint:containedctx // only checked, to drop writes after cancellation
+	done         <-chan struct{} // closed when the bound context is cancelled; nil never closes
 	roundFailed  bool
 	roundSawData int
 }
@@ -61,7 +61,7 @@ func NewRecorder(writer Writer, key Key) *Recorder {
 		now:          time.Now,
 		mu:           sync.Mutex{},
 		startTime:    0,
-		ctx:          nil,
+		done:         nil,
 		roundFailed:  false,
 		roundSawData: 0,
 	}
@@ -93,7 +93,7 @@ func (r *Recorder) BindContext(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.ctx = ctx
+	r.done = ctx.Done()
 }
 
 // NeverExecuted records that the instance did not run this round (unmet
@@ -110,16 +110,6 @@ func (r *Recorder) DataReceived() {
 		r.roundSawData++
 
 		return !r.roundFailed
-	})
-}
-
-// DataSeen counts a data line without touching the record, for lines that
-// the integration did send but the agent failed to forward.
-func (r *Recorder) DataSeen() {
-	r.write(false, "", "", func() bool {
-		r.roundSawData++
-
-		return false
 	})
 }
 
@@ -151,8 +141,10 @@ func (r *Recorder) write(healthy bool, status, lastError string, guard func() bo
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.ctx != nil && r.ctx.Err() != nil {
+	select {
+	case <-r.done:
 		return
+	default:
 	}
 
 	if guard != nil && !guard() {
@@ -164,7 +156,7 @@ func (r *Recorder) write(healthy bool, status, lastError string, guard func() bo
 		r.startTime = nowNano
 	}
 
-	r.writer.Record(r.key.Path, r.key.Index, HealthEntry{
+	r.writer.Record(r.key.Path, r.key.Index, Entry{
 		Healthy:            healthy,
 		Status:             status,
 		LastError:          lastError,

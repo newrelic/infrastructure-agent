@@ -31,19 +31,19 @@ const (
 	requestTimeout = 5 * time.Second
 )
 
-func newTestHealthRegistry() *health.InMemoryHealthRegistry {
-	registry := health.NewInMemoryHealthRegistry()
+func newTestHealthRegistry() *health.InMemoryRegistry {
+	registry := health.NewInMemoryRegistry()
 
-	registry.Record(redisConfigPath, "0", health.HealthEntry{
+	registry.Record(redisConfigPath, "0", health.Entry{
 		Healthy: true, Status: statusRunning, LastError: "", StartTimeUnixNano: 100, StatusTimeUnixNano: 200,
 	})
-	registry.Record(redisConfigPath, "1", health.HealthEntry{
+	registry.Record(redisConfigPath, "1", health.Entry{
 		Healthy: false, Status: "failed", LastError: "connection refused", StartTimeUnixNano: 100, StatusTimeUnixNano: 300,
 	})
-	registry.Record(mysqlConfigPath, "0", health.HealthEntry{
+	registry.Record(mysqlConfigPath, "0", health.Entry{
 		Healthy: true, Status: statusRunning, LastError: "", StartTimeUnixNano: 110, StatusTimeUnixNano: 210,
 	})
-	registry.Record(windowsConfigPath, "0", health.HealthEntry{
+	registry.Record(windowsConfigPath, "0", health.Entry{
 		Healthy: true, Status: statusRunning, LastError: "", StartTimeUnixNano: 120, StatusTimeUnixNano: 220,
 	})
 
@@ -85,7 +85,7 @@ func TestIntegrationsHealth_ListAll(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "application/json; charset=UTF-8", rec.Header().Get("Content-Type"))
 
-	var got map[string]map[string]health.HealthEntry
+	var got map[string]map[string]health.Entry
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	assert.Equal(t, registry.ListAll(), got)
 	assert.Len(t, got, 3, "one key per config file")
@@ -95,8 +95,8 @@ func TestIntegrationsHealth_ListAll(t *testing.T) {
 func TestIntegrationsHealth_ListAll_WireShape(t *testing.T) {
 	t.Parallel()
 
-	registry := health.NewInMemoryHealthRegistry()
-	registry.Record(redisConfigPath, "1", health.HealthEntry{
+	registry := health.NewInMemoryRegistry()
+	registry.Record(redisConfigPath, "1", health.Entry{
 		Healthy: false, Status: "failed", LastError: "connection refused", StartTimeUnixNano: 100, StatusTimeUnixNano: 300,
 	})
 
@@ -119,7 +119,7 @@ func TestIntegrationsHealth_ListAll_WireShape(t *testing.T) {
 func TestIntegrationsHealth_ListAll_EmptyRegistry(t *testing.T) {
 	t.Parallel()
 
-	rec := getIntegrationsHealth(t, newHealthRouter(t, health.NewInMemoryHealthRegistry()), nil)
+	rec := getIntegrationsHealth(t, newHealthRouter(t, health.NewInMemoryRegistry()), nil)
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{}`, rec.Body.String(), "no instances yet is an empty object, not null")
@@ -139,7 +139,7 @@ func TestIntegrationsHealth_ListByPath(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code)
 
-			var got map[string]health.HealthEntry
+			var got map[string]health.Entry
 
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 
@@ -177,7 +177,7 @@ func TestIntegrationsHealth_OneInstance(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code)
 
-			var got health.HealthEntry
+			var got health.Entry
 
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 

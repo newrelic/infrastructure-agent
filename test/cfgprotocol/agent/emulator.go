@@ -139,7 +139,7 @@ func (ae *Emulator) RunAgent() error {
 	)
 
 	if ae.statusPort > 0 {
-		registry := health.NewInMemoryHealthRegistry()
+		registry := health.NewInMemoryRegistry()
 		integrationManager.SetHealthWriter(registry)
 
 		apiSrv, srvErr := httpapi.NewServer(nil, integrationEmitter)
