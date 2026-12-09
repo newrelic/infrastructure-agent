@@ -1,0 +1,1 @@
+{"name":"com.newrelic.redis","protocol_version":"3","integration_version":"1.11.4","data":[{"entity":{"name":"localhost:6379","type":"instance","id_attributes":[]},"metrics":[{"event_type":"RedisSample","displayName":"localhost:6379","entityName":"instance:localhost:6379","net.connectedClients":1,"software.version":"7.2.4"}],"inventory":{"bind":{"value":"0.0.0.0"}},"events":[]}]}
