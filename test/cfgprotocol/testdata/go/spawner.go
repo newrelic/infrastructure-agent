@@ -22,6 +22,8 @@ func main() {
 	times := flag.Int("times", 100, "")
 	sleepTime := flag.Duration("sleepTime", 2*time.Second, "")
 	mode := flag.String("mode", "short", "")
+	stderr := flag.String("stderr", "", "written to stderr before exiting")
+	exitCode := flag.Int("exitCode", 0, "")
 	configPath := os.Getenv("CONFIG_PATH")
 	flag.String("nri-process-name", "unknown", "")
 	flag.Parse()
@@ -63,4 +65,8 @@ func main() {
 		panic("unsupported running mode!")
 	}
 
+	if *stderr != "" {
+		fmt.Fprintln(os.Stderr, *stderr)
+	}
+	os.Exit(*exitCode)
 }
