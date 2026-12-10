@@ -9,6 +9,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -154,6 +155,23 @@ func Test_runner_health(t *testing.T) {
 			assert.Equal(t, testCase.hasErr, entry.LastError != "")
 		})
 	}
+}
+
+// The recorded error of an executable that can't start is the start error, not a follow-up such as
+// "exec: not started", so the user can see what to fix.
+func Test_runner_health_startFailureKeepsTheCause(t *testing.T) {
+	t.Parallel()
+
+	missing := filepath.Join(t.TempDir(), "nri-missing")
+	registry := runOnceWithHealth(t, config.ConfigEntry{Exec: config.ShlexOpt{missing}}, nil)
+
+	entry, found := registry.Get(healthTestPath, healthTestIndex)
+	require.True(t, found)
+	assert.False(t, entry.Healthy)
+	assert.Equal(t, health.StatusFailed, entry.Status)
+	assert.Contains(t, entry.LastError, filepath.Base(missing)) // Windows may quote the path, doubling backslashes
+	assert.NotContains(t, entry.LastError, "not started")
+	assert.NotContains(t, entry.LastError, "file already closed")
 }
 
 func Test_runner_health_timeoutIsRecordedAsFailed(t *testing.T) {
