@@ -1,5 +1,5 @@
 #ohi-repo-name,version
 nri-docker,v2.10.2
 nri-flex,v1.18.22
-nri-winservices,v1.5.9
+nri-winservices,v1.5.10
 nri-prometheus,v2.31.5
