@@ -5,6 +5,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"sync"
@@ -307,7 +308,8 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 
 		go func(txn instrumentation.Transaction) {
 			defer wg.Done()
-			r.handleLines(ctx, o.Receive.Stdout, o.ExtraLabels, o.EntityRewrite)
+
+			r.handleLines(ctx, o.Receive.Stdout, o.ExtraLabels, o.EntityRewrite, identity)
 		}(txn)
 
 		go func(txn instrumentation.Transaction) {
@@ -439,7 +441,11 @@ func (r *runner) logErrors(ctx context.Context, errs <-chan error) {
 	}
 }
 
-func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLabels data.Map, entityRewrite []data.EntityRewrite) {
+//nolint:cyclop // complexity as before; only discoveryIdentity was added
+func (r *runner) handleLines(
+	ctx context.Context, stdout <-chan []byte, extraLabels data.Map, entityRewrite []data.EntityRewrite,
+	discoveryIdentity string,
+) {
 	txn := instrumentation.TransactionFromContext(ctx)
 	payloadSize := 0
 	for line := range stdout {
@@ -500,8 +506,9 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 		payloadSize += len(line)
 		err := r.emitter.Emit(r.definition, extraLabels, entityRewrite, line)
 		if err != nil {
-			// mostly unparsable output: it isn't data, so a round with nothing else ends as "reporting empty data"
+			// a failed emit isn't data, so a round with nothing else ends as "reporting empty data"
 			llog.WithError(err).Warn("Cannot emit integration payload")
+			r.recordInvalidOutput(err, line, discoveryIdentity)
 		} else {
 			r.heartBeat()
 			r.health.DataReceived()
@@ -517,6 +524,17 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 	}
 
 	txn.AddAttribute("payload_size", payloadSize)
+}
+
+// recordInvalidOutput notes the error of a line the emitter rejected because the integration's own output is at
+// fault. An agent-side forwarding failure isn't the integration's health (CDD), and a blank line is noise.
+func (r *runner) recordInvalidOutput(err error, line []byte, discoveryIdentity string) {
+	if !errors.Is(err, emitter.ErrInvalidPayload) || len(bytes.TrimSpace(line)) == 0 {
+		return
+	}
+
+	r.health.InvalidOutput(discoveryIdentity,
+		emitter.ErrInvalidPayload.Error()+": "+helpers.ObfuscateSensitiveDataFromError(err).Error())
 }
 
 func contextWithHostID(ctx context.Context, hostID string) context.Context {

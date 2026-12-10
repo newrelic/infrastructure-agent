@@ -14,6 +14,7 @@ import (
 	"github.com/newrelic/infrastructure-agent/pkg/databind/pkg/data"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/legacy"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/dm"
+	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/emitter"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/protocol"
 )
 
@@ -39,7 +40,7 @@ type RecordEmitter struct {
 func (t *RecordEmitter) Emit(metadata integration.Definition, extraLabels data.Map, entityRewrite []data.EntityRewrite, json []byte) error {
 	protocolVersion, err := protocol.VersionFromPayload(json, true)
 	if err != nil {
-		return err
+		return emitter.InvalidPayload(err) //nolint:wrapcheck // the same marking as the real emitter
 	}
 
 	// dimensional metrics
@@ -47,7 +48,7 @@ func (t *RecordEmitter) Emit(metadata integration.Definition, extraLabels data.M
 		ffMan := feature_flags.NewManager(map[string]bool{fflag.FlagProtocolV4: true})
 		data, err := dm.ParsePayloadV4(json, ffMan)
 		if err != nil {
-			return err
+			return emitter.InvalidPayload(err) //nolint:wrapcheck // the same marking as the real emitter
 		}
 		ch := t.channelFor(metadata.Name)
 		for _, ds := range data.DataSets {
@@ -67,7 +68,7 @@ func (t *RecordEmitter) Emit(metadata integration.Definition, extraLabels data.M
 
 	data, _, err := legacy.ParsePayload(json, false)
 	if err != nil {
-		return err
+		return emitter.InvalidPayload(err) //nolint:wrapcheck // the same marking as the real emitter
 	}
 	ch := t.channelFor(metadata.Name)
 	for _, ds := range data.DataSets {

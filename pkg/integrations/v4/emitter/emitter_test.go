@@ -635,6 +635,38 @@ func TestProtocolV4_Emit_WithFFDisabled(t *testing.T) {
 
 	err := em.Emit(metadata, extraLabels, entityRewrite, integrationJSON)
 	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrInvalidPayload, "a disabled protocol is an agent setting, not invalid output")
+}
+
+//nolint:exhaustruct,exhaustruct_v5 // only the fields the test needs
+func TestEmit_UnparsableOutputIsInvalidPayload(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		output string
+	}{
+		{name: "not JSON", output: "this is not json"},
+		{name: "v4 that isn't a v4 payload", output: `{"protocol_version":"4","data":"wrong type"}`},
+		{name: "v3 that isn't a v3 payload", output: `{"protocol_version":"3","data":"wrong type"}`},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			versionAware := &VersionAwareEmitter{
+				aCtx:        mockAgent(),
+				ffRetriever: feature_flags.NewManager(map[string]bool{fflag.FlagProtocolV4: true}),
+				dmEmitter:   &mockDmEmitter{},
+			}
+
+			err := versionAware.Emit(integration.Definition{}, nil, nil, []byte(testCase.output))
+			require.Error(t, err)
+			require.ErrorIs(t, err, ErrInvalidPayload)
+			assert.NotContains(t, err.Error(), ErrInvalidPayload.Error(), "the parse error keeps its own message")
+		})
+	}
 }
 
 func TestProtocolV4_Emit_WithoutRegisteringEntities(t *testing.T) {

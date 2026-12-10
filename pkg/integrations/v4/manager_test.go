@@ -222,10 +222,21 @@ func healthInstances(n int) string {
 	cfg.WriteString("integrations:\n")
 
 	for i := range n {
-		fmt.Fprintf(&cfg, "  - name: health-%d\n    exec: \"true\"\n", i+1)
+		fmt.Fprintf(&cfg, "  - name: health-%d\n    exec: %s\n", i+1, healthExec())
 	}
 
 	return cfg.String()
+}
+
+const windowsOS = "windows"
+
+// healthExec is a command that exits cleanly without output, so the health tests also run on Windows.
+func healthExec() string {
+	if runtime.GOOS == windowsOS {
+		return `["cmd.exe", "/c", "exit", "0"]`
+	}
+
+	return `"true"`
 }
 
 // startHealthManager starts a manager recording health for the config files in dir.
@@ -252,8 +263,6 @@ func startHealthManager(t *testing.T, dir string) *health.InMemoryRegistry {
 
 //nolint:paralleltest // shares the package fixtures with the sequential tests
 func TestManager_Health_DeletedFileLeavesNoRecords(t *testing.T) {
-	skipIfWindows(t)
-
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "deleted.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(healthInstances(1)), 0o600))
@@ -270,8 +279,6 @@ func TestManager_Health_DeletedFileLeavesNoRecords(t *testing.T) {
 
 //nolint:paralleltest // shares the package fixtures with the sequential tests
 func TestManager_Health_RemovedInstanceLeavesNoRecord(t *testing.T) {
-	skipIfWindows(t)
-
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "shrinking.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(healthInstances(3)), 0o600))
