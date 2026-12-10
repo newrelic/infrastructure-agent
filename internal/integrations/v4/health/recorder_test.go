@@ -83,6 +83,54 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 			lastErr: "",
 		},
 		{
+			name: "empty report: invalid output only, with its error",
+			events: func(r *Recorder) {
+				r.BeginRound()
+				r.InvalidOutput("pod=redis-0 ", "invalid integration output: bad line")
+				r.EndRound()
+			},
+			healthy: false,
+			status:  StatusEmptyData,
+			lastErr: "pod=redis-0 invalid integration output: bad line",
+		},
+		{
+			name: "success: invalid output next to data",
+			events: func(r *Recorder) {
+				r.BeginRound()
+				r.InvalidOutput("", "invalid integration output: bad line")
+				r.DataReceived()
+				r.EndRound()
+			},
+			healthy: true,
+			status:  StatusSuccess,
+			lastErr: "",
+		},
+		{
+			name: "empty report: invalid output of an earlier round is cleared",
+			events: func(r *Recorder) {
+				r.BeginRound()
+				r.InvalidOutput("", "invalid integration output: bad line")
+				r.EndRound()
+				r.BeginRound()
+				r.EndRound()
+			},
+			healthy: false,
+			status:  StatusEmptyData,
+			lastErr: "",
+		},
+		{
+			name: "failure: process error wins over invalid output",
+			events: func(r *Recorder) {
+				r.BeginRound()
+				r.InvalidOutput("", "invalid integration output: bad line")
+				r.Failed("", "exit status 3")
+				r.EndRound()
+			},
+			healthy: false,
+			status:  StatusFailed,
+			lastErr: "exit status 3",
+		},
+		{
 			name: "never executed",
 			events: func(r *Recorder) {
 				r.BeginRound()

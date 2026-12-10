@@ -46,6 +46,8 @@ type Recorder struct {
 	done         <-chan struct{} // closed when the bound context is cancelled; nil never closes
 	roundFailed  bool
 	roundSawData int
+	// roundOutputErr is the last invalid-output error of the round: an empty round reports it.
+	roundOutputErr string
 }
 
 // NewRecorder returns a Recorder writing to writer under key. It returns nil
@@ -56,19 +58,20 @@ func NewRecorder(writer Writer, key Key) *Recorder {
 	}
 
 	return &Recorder{
-		writer:       writer,
-		key:          key,
-		now:          time.Now,
-		mu:           sync.Mutex{},
-		startTime:    0,
-		done:         nil,
-		roundFailed:  false,
-		roundSawData: 0,
+		writer:         writer,
+		key:            key,
+		now:            time.Now,
+		mu:             sync.Mutex{},
+		startTime:      0,
+		done:           nil,
+		roundFailed:    false,
+		roundSawData:   0,
+		roundOutputErr: "",
 	}
 }
 
-// BeginRound starts a new round, clearing the sticky failure and the
-// "saw data" counter.
+// BeginRound starts a new round, clearing the sticky failure, the "saw data"
+// counter and the invalid-output error.
 func (r *Recorder) BeginRound() {
 	if r == nil {
 		return
@@ -79,6 +82,7 @@ func (r *Recorder) BeginRound() {
 
 	r.roundFailed = false
 	r.roundSawData = 0
+	r.roundOutputErr = ""
 }
 
 // BindContext makes every write after ctx is cancelled a no-op, so goroutines
@@ -123,10 +127,34 @@ func (r *Recorder) Failed(discoveryIdentity, lastError string) {
 	})
 }
 
+// InvalidOutput notes a stdout line that isn't valid integration output. The
+// line isn't data and the record doesn't change: if the round ends empty,
+// EndRound reports this error. lastError must already be obfuscated;
+// discoveryIdentity is prefixed to it.
+func (r *Recorder) InvalidOutput(discoveryIdentity, lastError string) {
+	if r == nil {
+		return
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.roundOutputErr = discoveryIdentity + lastError
+}
+
 // EndRound records "reporting empty data" if every process of the round
-// exited cleanly without sending a single data line.
+// exited cleanly without sending a single data line, with the round's last
+// invalid-output error, if any, as last_error.
 func (r *Recorder) EndRound() {
-	r.write(false, StatusEmptyData, "", func() bool {
+	if r == nil {
+		return
+	}
+
+	r.mu.Lock()
+	outputErr := r.roundOutputErr
+	r.mu.Unlock()
+
+	r.write(false, StatusEmptyData, outputErr, func() bool {
 		return !r.roundFailed && r.roundSawData == 0
 	})
 }

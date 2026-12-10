@@ -48,6 +48,19 @@ func NewIntegrationEmittor(
 	}
 }
 
+// ErrInvalidPayload is matched, with errors.Is, by an Emit error caused by integration output that can't be
+// parsed, as opposed to a failure of the agent to forward valid output.
+var ErrInvalidPayload = errors.New("invalid integration output")
+
+// invalidPayloadError keeps the parse error's own message, so callers that show it are unchanged.
+type invalidPayloadError struct{ err error }
+
+func (e invalidPayloadError) Error() string   { return e.err.Error() }
+func (e invalidPayloadError) Unwrap() []error { return []error{ErrInvalidPayload, e.err} }
+
+// InvalidPayload marks a parse error of integration output, so it matches ErrInvalidPayload.
+func InvalidPayload(err error) error { return invalidPayloadError{err} }
+
 // VersionAwareEmitter actual Emitter for all integration protocol versions.
 type VersionAwareEmitter struct {
 	aCtx                agent.AgentContext
@@ -71,7 +84,8 @@ func (e *VersionAwareEmitter) Emit(definition integration.Definition, extraLabel
 	protocolVersion, err := protocol.VersionFromPayload(integrationJSON, e.forceProtocolV2ToV3)
 	if err != nil {
 		elog.WithError(err).WithFields(fields).Warn("error retrieving integration protocol version")
-		return err
+
+		return InvalidPayload(err)
 	}
 
 	// Agent creating the Host entity (and decorating it correctly in the backend) in secure forward with Custom Attributes: pkg/plugins/plugins_linux.go:46
@@ -96,7 +110,12 @@ func (e *VersionAwareEmitter) Emit(definition integration.Definition, extraLabel
 		pluginDataV4, err := dm.ParsePayloadV4(integrationJSON, e.ffRetriever)
 		if err != nil {
 			elog.WithError(err).WithFields(fields).Warn("can't parse v4 integration output")
-			return err
+
+			if errors.Is(err, dm.ProtocolV4NotEnabledErr) {
+				return err //nolint:wrapcheck // returned as before: an agent setting, not the integration's output
+			}
+
+			return InvalidPayload(err)
 		}
 
 		e.dmEmitter.Send(fwrequest.NewFwRequest(definition, extraLabels, entityRewrite, pluginDataV4))
@@ -106,7 +125,8 @@ func (e *VersionAwareEmitter) Emit(definition integration.Definition, extraLabel
 	pluginDataV3, err := protocol.ParsePayload(integrationJSON, protocolVersion)
 	if err != nil {
 		elog.WithError(err).WithFields(fields).Warn("can't parse integration output")
-		return err
+
+		return InvalidPayload(err)
 	}
 
 	return e.emitV3(fwrequest.NewFwRequestLegacy(definition, extraLabels, entityRewrite, pluginDataV3), protocolVersion)

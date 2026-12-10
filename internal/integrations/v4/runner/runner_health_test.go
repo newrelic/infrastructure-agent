@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,7 +122,7 @@ func Test_runner_health(t *testing.T) {
 			entry:   config.ConfigEntry{Exec: config.ShlexOpt{"echo", "ERROR: cannot connect"}},
 			healthy: false,
 			status:  health.StatusEmptyData,
-			hasErr:  false,
+			hasErr:  true,
 		},
 		{
 			name:    "failure: executable not found",
@@ -172,6 +173,19 @@ func Test_runner_health_startFailureKeepsTheCause(t *testing.T) {
 	assert.Contains(t, entry.LastError, filepath.Base(missing)) // Windows may quote the path, doubling backslashes
 	assert.NotContains(t, entry.LastError, "not started")
 	assert.NotContains(t, entry.LastError, "file already closed")
+}
+
+// Output that isn't an integration payload is reported with "reporting empty data" and its parse error.
+func Test_runner_health_invalidOutputIsTheLastError(t *testing.T) {
+	t.Parallel()
+
+	registry := runOnceWithHealth(t, config.ConfigEntry{Exec: config.ShlexOpt{"echo", "this is not json"}}, nil)
+
+	entry, found := registry.Get(healthTestPath, healthTestIndex)
+	require.True(t, found)
+	assert.False(t, entry.Healthy)
+	assert.Equal(t, health.StatusEmptyData, entry.Status)
+	assert.True(t, strings.HasPrefix(entry.LastError, "invalid integration output: "), entry.LastError)
 }
 
 func Test_runner_health_timeoutIsRecordedAsFailed(t *testing.T) {
