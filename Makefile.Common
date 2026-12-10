@@ -30,7 +30,7 @@ install-tools:
 
 .PHONY: addlicense
 addlicense: install-tools
-	@ADDLICENCESEOUT=`$(ADDLICENCESE) -y "" -ignore "vendor/**" -s=only -c 'New Relic Corporation. All rights reserved.' $(ALL_SRC) 2>&1`; \
+	@ADDLICENCESEOUT=`$(ADDLICENCESE) -y "$(shell date +%Y)" -ignore "vendor/**" -s=only -c 'New Relic Corporation. All rights reserved.' $(ALL_SRC) 2>&1`; \
 		if [ "$$ADDLICENCESEOUT" ]; then \
 			echo "$(ADDLICENCESE) FAILED => addlicense errors:\n"; \
 			echo "$$ADDLICENCESEOUT\n"; \

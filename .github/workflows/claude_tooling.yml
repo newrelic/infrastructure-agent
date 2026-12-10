@@ -1,0 +1,28 @@
+name: . 🤖 Claude Code tooling
+
+# Self-tests for the Claude Code guard hooks and secret scanner in .claude/.
+on:
+  push:
+    branches:
+      - '**'
+    tags-ignore:
+      - '**'
+    paths:
+      - '.claude/**'
+      - '.github/workflows/claude_tooling.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  self-tests:
+    name: Hook and secret-scan self-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guard hook self-test
+        run: .claude/hooks/pre-tool-use_test.sh
+
+      - name: Secret scan self-test
+        run: .claude/scripts/secret-scan_test.sh

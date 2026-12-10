@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(make compile)",
+      "Bash(make validate)",
+      "Bash(make gofmt)",
+      "Bash(make lint)",
+      "Bash(make test-only:*)",
+      "Bash(make dist-for-os:*)",
+      "Bash(go build:*)",
+      "Bash(go test:*)",
+      "Bash(go vet:*)",
+      "Bash(go list:*)",
+      "Bash(gofmt:*)",
+      "Bash(golangci-lint run:*)",
+      "Bash(.claude/scripts/pr-check.sh:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git merge-base:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run view:*)",
+      "Bash(GOOS=linux go build:*)",
+      "Bash(GOOS=linux go test:*)",
+      "Bash(GOOS=linux go vet:*)",
+      "Bash(GOOS=darwin go build:*)",
+      "Bash(GOOS=darwin go test:*)",
+      "Bash(GOOS=darwin go vet:*)",
+      "Bash(GOOS=windows go build:*)",
+      "Bash(GOOS=windows go test:*)",
+      "Bash(GOOS=windows go vet:*)"
+    ],
+    "deny": [
+      "Edit(vendor/**)",
+      "Edit(internal/agent/mocks/**)",
+      "Bash(go get:*)",
+      "Bash(docker push:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-tool-use.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
