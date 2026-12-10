@@ -46,6 +46,7 @@ ci/snyk-test:
 			-w /go/src/github.com/newrelic/infrastructure-agent \
 			-e SNYK_TOKEN \
 			-e GOFLAGS="-buildvcs=false" \
+			-e GOTOOLCHAIN=auto \
 			snyk/snyk:golang snyk test --severity-threshold=high
 
 .PHONY: ci/tools-test
