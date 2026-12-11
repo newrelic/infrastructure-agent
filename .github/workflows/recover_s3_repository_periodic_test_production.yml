@@ -34,7 +34,7 @@ jobs:
       AWS_REGION: ${{ needs.config.outputs.aws_region }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: newrelic-forks/s3-pit-restore
           ref: master
@@ -125,24 +125,26 @@ jobs:
 
       - name: Send Slack notification to OHAI
         if: ${{ failure() }}
-        uses: slackapi/slack-github-action@v1
+        uses: slackapi/slack-github-action@v4
         with:
+          webhook: ${{ secrets.OHAI_SLACK_WEBHOOK }}
+          webhook-type: webhook-trigger
           payload: |
             {
               "text": ":rotating_light: Testing Recover S3 Repository failed :warning: :warning: :warning: @hero check <${{ env.GITHUB_JOB_URL }}> :rotating_light:"
             }
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.OHAI_SLACK_WEBHOOK }}
           GITHUB_JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
       - name: Send Slack notification to AC
         if: ${{ failure() }}
-        uses: slackapi/slack-github-action@v1
+        uses: slackapi/slack-github-action@v4
         with:
+          webhook: ${{ secrets.AC_SLACK_WEBHOOK }}
+          webhook-type: webhook-trigger
           payload: |
             {
               "text": ":rotating_light: Testing Recover S3 Repository failed :warning: :warning: :warning: @hero check <${{ env.GITHUB_JOB_URL }}> :rotating_light:"
             }
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.AC_SLACK_WEBHOOK }}
           GITHUB_JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
