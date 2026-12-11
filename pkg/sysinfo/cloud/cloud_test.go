@@ -469,38 +469,23 @@ func (s *CloudDetectionSuite) TestDetectWithProvider(chk *C) {
 	for _, test := range tests {
 		detector := NewDetector(false, 10, 0, 0, false)
 
-		done := make(chan struct{})
+		// Buffered and never closed: the send can't block or race a close when the wait below times out.
+		done := make(chan struct{}, 1)
 
 		go func() {
-			defer func() {
-				// Recover from potential panic if done channel is closed
-				if r := recover(); r != nil {
-					// Channel was closed, ignore the panic
-					return
-				}
-			}()
-
 			detector.Initialize(WithProvider(Type(test.provider)))
 
-			for {
-				if detector.isInitialized() {
-					select {
-					case done <- struct{}{}:
-						return // Exit the goroutine after successful send
-					default:
-						return // Exit if channel is closed/full
-					}
-				}
-
-				time.Sleep(10 * time.Millisecond) // Small delay to prevent busy loop
+			for !detector.isInitialized() {
+				time.Sleep(10 * time.Millisecond)
 			}
+
+			done <- struct{}{}
 		}()
 
 		select {
 		case <-done:
 		case <-time.After(time.Second):
 		}
-		close(done)
 
 		if test.expected.IsValidCloud() {
 			chk.Assert(detector.getHarvester(), FitsTypeOf, test.harvester)
@@ -514,6 +499,7 @@ func (s *CloudDetectionSuite) TestDetectWithProvider(chk *C) {
 func pseudoSleep(t *Timeout, period time.Duration) {
 	t.expiry = t.expiry.Add(-period)
 }
+
 func (s *CloudDetectionSuite) TestTimeout(c *C) {
 	timeout := NewTimeout(60)
 	c.Assert(timeout.HasExpired(), Equals, false)
