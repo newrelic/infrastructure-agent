@@ -12,7 +12,9 @@ import (
 
 type dummyPlugin struct {
 	agent.PluginCommon
-	ticker chan interface{}
+	// ticker carries the value to report, so Run never reads value: tests set value
+	// between harvests from their own goroutine.
+	ticker chan string
 	value  string
 }
 
@@ -31,7 +33,7 @@ func newDummyPlugin(initialValue string, context agent.AgentContext) *dummyPlugi
 			ID:      ids.PluginID{"test", "dummy"},
 			Context: context,
 		},
-		ticker: make(chan interface{}),
+		ticker: make(chan string),
 		value:  initialValue,
 	}
 }
@@ -39,9 +41,9 @@ func newDummyPlugin(initialValue string, context agent.AgentContext) *dummyPlugi
 func (cp *dummyPlugin) Run() {
 	for {
 		select {
-		case <-cp.ticker:
+		case value := <-cp.ticker:
 			dataset := types.PluginInventoryDataset{
-				&valueEntry{Id: "dummy", Value: cp.value},
+				&valueEntry{Id: "dummy", Value: value},
 			}
 			cp.EmitInventory(dataset, entity.NewFromNameWithoutID(cp.Context.EntityKey()))
 		}
@@ -53,7 +55,7 @@ func (cp *dummyPlugin) Id() ids.PluginID {
 }
 
 func (cp *dummyPlugin) harvest() {
-	cp.ticker <- 1
+	cp.ticker <- cp.value
 }
 
 type dummyPluginWithOutput struct {
