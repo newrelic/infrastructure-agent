@@ -52,12 +52,12 @@ jobs:
         goarch: [ amd64 ]
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           path: ${{ env.REPO_WORKDIR }}
 
       - name: Install Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v7
         with:
           go-version-file: '${{ env.REPO_WORKDIR }}/go.mod'
           check-latest: true

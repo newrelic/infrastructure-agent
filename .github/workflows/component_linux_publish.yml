@@ -87,7 +87,7 @@ jobs:
     steps:
       - name: Login to DockerHub
         if: ${{ (env.ASSETS_TYPE == 'all' || env.ASSETS_TYPE == matrix.assetsType) && env.DOCKER_HUB_ID != '' && env.DOCKER_HUB_PASSWORD != '' }}
-        uses: docker/login-action@v1
+        uses: docker/login-action@v4
         with:
           username: ${{ env.DOCKER_HUB_ID }}
           password: ${{ env.DOCKER_HUB_PASSWORD }}

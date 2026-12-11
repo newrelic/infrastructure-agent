@@ -26,7 +26,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Validate release tag and extract version
         id: validate
         env:
@@ -534,7 +534,7 @@ jobs:
 
       - name: Upload dist as artifact (dry run)
         if: ${{ inputs.dry_run == true }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: agent-control-dist-${{ steps.validate.outputs.version }}
           path: /tmp/artifacts/*

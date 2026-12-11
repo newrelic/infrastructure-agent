@@ -27,12 +27,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Infra Agent repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: master
 
       - name: Checkout s3-pit-restore repository for aws-credentials setup script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: newrelic-forks/s3-pit-restore
           ref: master

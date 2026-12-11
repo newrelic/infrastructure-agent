@@ -26,7 +26,7 @@ jobs:
     name: Test binary compilation for all (linux) platforms:arch
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
       - name: Login to DockerHub
         if: ${{ env.DOCKER_HUB_ID != '' && env.DOCKER_HUB_PASSWORD != '' }}
         uses: docker/login-action@v4
@@ -36,6 +36,6 @@ jobs:
       - name: Build all platforms:arch
         run: make ci/build
       - name: Test FIPS binaries for fips compliance
-        uses: newrelic/coreint-automation/test-fips-action@v3
+        uses: newrelic/coreint-automation/test-fips-action@v4
         with:
           binaries_path: "./dist"
