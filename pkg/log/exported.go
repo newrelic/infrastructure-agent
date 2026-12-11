@@ -128,9 +128,8 @@ func SetOutput(out io.Writer) {
 
 // AddHook adds a hook to the singleton logger used in the codebase
 func AddHook(hook logrus.Hook) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.l.Hooks.Add(hook)
+	// logrus copies the hooks under its own lock when firing them, so adding must take that lock too.
+	w.l.AddHook(hook)
 }
 
 // SetFormatter sets the standard logger formatter.

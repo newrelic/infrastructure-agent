@@ -527,7 +527,9 @@ func (s *InventoryTestSuite) TestDeltas_UpdateIDLookupTable() {
 	})
 	a.Context.SendData(agentTypes.NewPluginOutput(ids.PluginID{Category: "metadata", Term: "host_aliases"}, entity.NewWithoutID("test"), dataset))
 
-	assert.Equal(t, "instanceId", a.Context.EntityKey())
+	// SendData only queues the aliases; the agent's run loop updates the key asynchronously.
+	assert.Eventually(t, func() bool { return a.Context.EntityKey() == "instanceId" },
+		5*time.Second, 10*time.Millisecond, "EntityKey() = %q, want instanceId", a.Context.EntityKey())
 }
 
 func BenchmarkInventoryProcessingPipeline(b *testing.B) {

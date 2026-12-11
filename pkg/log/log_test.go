@@ -4,6 +4,7 @@ package log
 
 import (
 	"bytes"
+	"io"
 	"testing"
 
 	"github.com/pkg/errors"
@@ -222,4 +223,41 @@ func BenchmarkFacadeFunc(b *testing.B) {
 			}
 		})
 	}
+}
+
+// panicHook registers for a level the test never logs, so adding it writes to the hook map without firing.
+type panicHook struct{}
+
+func (panicHook) Levels() []logrus.Level   { return []logrus.Level{logrus.PanicLevel} }
+func (panicHook) Fire(*logrus.Entry) error { return nil }
+
+// Run with -race: adding a hook must take the lock logrus reads the hooks under while logging.
+func TestAddHook_WhileLogging(t *testing.T) {
+	t.Parallel()
+
+	SetOutput(io.Discard)
+
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+
+	go func() {
+		defer close(stopped)
+
+		for {
+			Warn("logging while a hook is added")
+
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}()
+
+	for range 10 {
+		AddHook(panicHook{})
+	}
+
+	close(stop)
+	<-stopped
 }
