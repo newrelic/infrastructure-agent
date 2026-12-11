@@ -1,0 +1,12 @@
+# Prometheus-based (protocol v4). Instance 1 reports data, 2 times out, 3 never runs.
+# The payload sets ignore_entity because the test agent has no entity register client.
+integrations:
+  - name: nri-ibmmq
+    cli_args: ["-path", "testdata/payloads/health/nri-ibmmq.json", "-sleepTime", "0s"]
+  - name: nri-ibmmq
+    timeout: 1s
+    cli_args: ["-path", "testdata/payloads/health/nri-ibmmq.json", "-sleepTime", "60s"]
+  - name: nri-ibmmq
+    when:
+      file_exists: testdata/payloads/health/does-not-exist
+    cli_args: ["-path", "testdata/payloads/health/nri-ibmmq.json", "-sleepTime", "0s"]

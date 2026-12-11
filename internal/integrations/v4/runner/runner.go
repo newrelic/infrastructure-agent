@@ -5,6 +5,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/newrelic/infrastructure-agent/internal/agent/instrumentation"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/constants"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/pkg/config" //nolint:depguard
 	"github.com/newrelic/infrastructure-agent/pkg/entity/host"
 
@@ -66,6 +68,19 @@ type runner struct {
 	cache          cache.Cache
 	terminateQueue chan<- string
 	idLookup       host.IDLookup
+	healthWriter   health.Writer
+	health         *health.Recorder // nil when health isn't tracked for this runner
+}
+
+// Option customizes optional runner behaviour.
+type Option func(*runner)
+
+// WithHealthWriter makes the runner record the integration health into w, under the
+// health key of its definition. A nil writer, or a definition without key, records nothing.
+func WithHealthWriter(w health.Writer) Option {
+	return func(r *runner) {
+		r.healthWriter = w
+	}
 }
 
 // NewRunner creates an integration runner instance.
@@ -79,6 +94,7 @@ func NewRunner(
 	configHandle configrequest.HandleFn,
 	terminateQ chan<- string,
 	idLookup host.IDLookup,
+	opts ...Option,
 ) *runner {
 	r := &runner{
 		emitter:        emitter,
@@ -93,6 +109,13 @@ func NewRunner(
 		cache:          cache.CreateCache(),
 		idLookup:       idLookup,
 	}
+	for _, opt := range opts {
+		opt(r)
+	}
+
+	if r.definition.HealthKey != nil {
+		r.health = health.NewRecorder(r.healthWriter, *r.definition.HealthKey)
+	}
 	if handleErrorsProvide != nil {
 		r.handleErrors = handleErrorsProvide()
 	} else {
@@ -105,8 +128,12 @@ func NewRunner(
 func (r *runner) Run(ctx context.Context, pidWCh, exitCodeCh chan<- int) {
 	r.log = illog.WithFields(LogFields(r.definition))
 	defer r.killChildren()
+	// no health writes once cancelled, as the config watcher may have deleted the record.
+	r.health.BindContext(ctx)
 	for {
 		waitForNextExecution := time.After(r.definition.Interval)
+		// each discovery-evaluation cycle is a round
+		r.health.BeginRound()
 
 		// only cmd-channel run-requests require exit-code, and they only trigger a single instance
 		//var exitCodeCh chan int
@@ -119,10 +146,12 @@ func (r *runner) Run(ctx context.Context, pidWCh, exitCodeCh chan<- int) {
 			r.log.
 				WithError(helpers.ObfuscateSensitiveDataFromError(err)).
 				Error("can't fetch discovery items")
+			r.health.Failed("", helpers.ObfuscateSensitiveDataFromError(err).Error())
 		} else {
 			if when.All(r.definition.WhenConditions...) {
 				r.execute(ctx, discovery, info, pidWCh, exitCodeCh)
 			} else {
+				r.health.NeverExecuted()
 				r.log.Debug("Integration conditions where not met, skipping execution")
 			}
 		}
@@ -252,6 +281,15 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 	if err != nil {
 		txn.NoticeError(err)
 		r.log.WithError(err).Error("can't start integration")
+		r.health.Failed("", helpers.ObfuscateSensitiveDataFromError(err).Error())
+
+		return
+	}
+
+	// discovery resolved to zero matches: nothing was executed
+	if matches != nil && len(outputs) == 0 {
+		r.health.NeverExecuted()
+
 		return
 	}
 
@@ -261,9 +299,17 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 	wg.Add(len(outputs) * 3)
 	for _, out := range outputs {
 		o := out
+
+		identity := ""
+
+		if matches != nil {
+			identity = health.DiscoveryIdentity(string(discoveryInfo.Type), o.ExtraLabels)
+		}
+
 		go func(txn instrumentation.Transaction) {
 			defer wg.Done()
-			r.handleLines(ctx, o.Receive.Stdout, o.ExtraLabels, o.EntityRewrite)
+
+			r.handleLines(ctx, o.Receive.Stdout, o.ExtraLabels, o.EntityRewrite, identity)
 		}(txn)
 
 		go func(txn instrumentation.Transaction) {
@@ -273,14 +319,16 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 
 		go func(txn instrumentation.Transaction) {
 			defer wg.Done()
-			r.handleErrors(ctx, o.Receive.Errors)
 
+			r.handleErrors(ctx, r.recordExit(ctx, o.Receive.Errors, identity))
 		}(txn)
 	}
 
 	r.log.Debug("Waiting while the integration instances run.")
 	go func() {
 		wg.Wait()
+		// every process has ended and its stdout has been consumed
+		r.health.EndRound()
 		close(waitForCurrent)
 	}()
 
@@ -292,6 +340,34 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 	}
 
 	return
+}
+
+// recordExit records every process error as a health failure and forwards it, untouched, to the
+// errors handler. stderr never writes health.
+func (r *runner) recordExit(ctx context.Context, errs <-chan error, discoveryIdentity string) <-chan error {
+	if r.health == nil {
+		return errs
+	}
+
+	forwarded := make(chan error)
+	go func() {
+		defer close(forwarded)
+		// keeps draining even if the handler stopped, so the executor is never blocked
+		for err := range errs {
+			if err == nil {
+				continue
+			}
+
+			r.health.Failed(discoveryIdentity, helpers.ObfuscateSensitiveDataFromError(err).Error())
+
+			select {
+			case forwarded <- err:
+			case <-ctx.Done():
+			}
+		}
+	}()
+
+	return forwarded
 }
 
 func (r *runner) handleStderr(stderr <-chan []byte) {
@@ -365,7 +441,11 @@ func (r *runner) logErrors(ctx context.Context, errs <-chan error) {
 	}
 }
 
-func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLabels data.Map, entityRewrite []data.EntityRewrite) {
+//nolint:cyclop // complexity as before; only discoveryIdentity was added
+func (r *runner) handleLines(
+	ctx context.Context, stdout <-chan []byte, extraLabels data.Map, entityRewrite []data.EntityRewrite,
+	discoveryIdentity string,
+) {
 	txn := instrumentation.TransactionFromContext(ctx)
 	payloadSize := 0
 	for line := range stdout {
@@ -393,6 +473,7 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 				continue
 			}
 
+			r.health.DataReceived()
 			r.handleCmdReq(cr, r.definition)
 			continue
 		}
@@ -416,6 +497,8 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 				continue
 			}
 
+			// a config-protocol parent reports through the children it requests
+			r.health.DataReceived()
 			r.handleConfig(cfgProtocol, r.cache, r.definition)
 			continue
 		}
@@ -423,9 +506,12 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 		payloadSize += len(line)
 		err := r.emitter.Emit(r.definition, extraLabels, entityRewrite, line)
 		if err != nil {
+			// a failed emit isn't data, so a round with nothing else ends as "reporting empty data"
 			llog.WithError(err).Warn("Cannot emit integration payload")
+			r.recordInvalidOutput(err, line, discoveryIdentity)
 		} else {
 			r.heartBeat()
+			r.health.DataReceived()
 		}
 
 		r.healthCheck.Do(func() {
@@ -438,6 +524,17 @@ func (r *runner) handleLines(ctx context.Context, stdout <-chan []byte, extraLab
 	}
 
 	txn.AddAttribute("payload_size", payloadSize)
+}
+
+// recordInvalidOutput notes the error of a line the emitter rejected because the integration's own output is at
+// fault. An agent-side forwarding failure isn't the integration's health (CDD), and a blank line is noise.
+func (r *runner) recordInvalidOutput(err error, line []byte, discoveryIdentity string) {
+	if !errors.Is(err, emitter.ErrInvalidPayload) || len(bytes.TrimSpace(line)) == 0 {
+		return
+	}
+
+	r.health.InvalidOutput(discoveryIdentity,
+		emitter.ErrInvalidPayload.Error()+": "+helpers.ObfuscateSensitiveDataFromError(err).Error())
 }
 
 func contextWithHostID(ctx context.Context, hostID string) context.Context {

@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/constants"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/testhelp"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/testhelp/testemit"
@@ -178,6 +180,132 @@ func TestManager_StartIntegrations(t *testing.T) {
 
 	metric = expectOneMetric(t, emitter, "goodbye-test")
 	require.Equal(t, "goodbye", metric["value"])
+}
+
+//nolint:paralleltest,exhaustruct,exhaustruct_v5 // shares the package fixtures with the sequential tests
+func TestManager_SetHealthWriter_AppliesToAlreadyLoadedGroups(t *testing.T) {
+	dir, err := tempFiles(map[string]string{"v4-integrations.yaml": v4File})
+	require.NoError(t, err)
+
+	defer removeTempFiles(t, dir)
+
+	// the groups are loaded by NewManager, before the health writer can be set
+	emitter := &testemit.RecordEmitter{}
+	mgr := NewManager(
+		ManagerConfig{ConfigPaths: []string{dir}, PassthroughEnvironment: passthroughEnv},
+		config.NewPathLoader(), emitter, integration.ErrLookup, definitionQ, configEntryQ,
+		track.NewTracker(nil), host.IDLookup{},
+	)
+	registry := health.NewInMemoryRegistry()
+	mgr.SetHealthWriter(registry)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go mgr.Start(ctx)
+
+	// both instances of the file report their health under "<path>/<1-based index>"
+	require.Eventually(t, func() bool {
+		all := registry.ListAll()
+		for _, instances := range all {
+			return len(instances) == 2
+		}
+
+		return false
+	}, 10*time.Second, 50*time.Millisecond)
+}
+
+// healthInstances is a config file with n instances that exit cleanly without output.
+func healthInstances(n int) string {
+	var cfg strings.Builder
+
+	cfg.WriteString("integrations:\n")
+
+	for i := range n {
+		fmt.Fprintf(&cfg, "  - name: health-%d\n    exec: %s\n", i+1, healthExec())
+	}
+
+	return cfg.String()
+}
+
+const windowsOS = "windows"
+
+// healthExec is a command that exits cleanly without output, so the health tests also run on Windows.
+func healthExec() string {
+	if runtime.GOOS == windowsOS {
+		return `["cmd.exe", "/c", "exit", "0"]`
+	}
+
+	return `"true"`
+}
+
+// startHealthManager starts a manager recording health for the config files in dir.
+//
+//nolint:exhaustruct,exhaustruct_v5
+func startHealthManager(t *testing.T, dir string) *health.InMemoryRegistry {
+	t.Helper()
+
+	mgr := NewManager(
+		ManagerConfig{ConfigPaths: []string{dir}, PassthroughEnvironment: passthroughEnv},
+		config.NewPathLoader(), &testemit.RecordEmitter{}, integration.ErrLookup, definitionQ, configEntryQ,
+		track.NewTracker(nil), host.IDLookup{},
+	)
+	registry := health.NewInMemoryRegistry()
+	mgr.SetHealthWriter(registry)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	go mgr.Start(ctx)
+
+	return registry
+}
+
+//nolint:paralleltest // shares the package fixtures with the sequential tests
+func TestManager_Health_DeletedFileLeavesNoRecords(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "deleted.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(healthInstances(1)), 0o600))
+
+	registry := startHealthManager(t, dir)
+
+	require.Eventually(t, func() bool { return len(registry.ListAll()) == 1 }, 10*time.Second, 50*time.Millisecond)
+
+	require.NoError(t, os.Remove(cfgPath))
+
+	require.Eventually(t, func() bool { return len(registry.ListAll()) == 0 }, 10*time.Second, 50*time.Millisecond,
+		"the health records of a deleted config file must be removed")
+}
+
+//nolint:paralleltest // shares the package fixtures with the sequential tests
+func TestManager_Health_RemovedInstanceLeavesNoRecord(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "shrinking.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(healthInstances(3)), 0o600))
+
+	registry := startHealthManager(t, dir)
+
+	indexes := func() []string {
+		var found []string
+
+		for _, instances := range registry.ListAll() {
+			for index := range instances {
+				found = append(found, index)
+			}
+		}
+
+		slices.Sort(found)
+
+		return found
+	}
+
+	require.Eventually(t, func() bool { return len(indexes()) == 3 }, 10*time.Second, 50*time.Millisecond)
+
+	// the file goes from 3 instances to 2: instance 3 no longer exists
+	require.NoError(t, os.WriteFile(cfgPath, []byte(healthInstances(2)), 0o600))
+
+	require.Eventually(t, func() bool { return slices.Equal(indexes(), []string{"1", "2"}) },
+		10*time.Second, 50*time.Millisecond, "got indexes %v", indexes())
 }
 
 func removeTempFiles(t *testing.T, dir string) {
