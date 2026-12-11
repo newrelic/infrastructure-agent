@@ -382,6 +382,14 @@ Distributed under the following license(s):
 
 
 
+## [gopkg.in/yaml.v3](https://gopkg.in/yaml.v3)
+
+Distributed under the following license(s):
+
+* MIT
+
+
+
 ## [gotest.tools](https://gotest.tools)
 
 Distributed under the following license(s):
