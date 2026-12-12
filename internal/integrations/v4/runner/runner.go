@@ -68,18 +68,19 @@ type runner struct {
 	cache          cache.Cache
 	terminateQueue chan<- string
 	idLookup       host.IDLookup
-	healthWriter   health.Writer
-	health         *health.Recorder // nil when health isn't tracked for this runner
+	recorder       *health.Recorder // nil when health isn't tracked for this runner
 }
 
 // Option customizes optional runner behaviour.
 type Option func(*runner)
 
-// WithHealthWriter makes the runner record the integration health into w, under the
-// health key of its definition. A nil writer, or a definition without key, records nothing.
-func WithHealthWriter(w health.Writer) Option {
+// WithHealthRegistry makes the runner record the integration health into registry, under the
+// health key of its definition. A nil registry, or a definition without key, records nothing.
+func WithHealthRegistry(registry *health.InMemoryRegistry) Option {
 	return func(r *runner) {
-		r.healthWriter = w
+		if r.definition.HealthKey != nil {
+			r.recorder = health.NewRecorder(registry, *r.definition.HealthKey)
+		}
 	}
 }
 
@@ -113,9 +114,6 @@ func NewRunner(
 		opt(r)
 	}
 
-	if r.definition.HealthKey != nil {
-		r.health = health.NewRecorder(r.healthWriter, *r.definition.HealthKey)
-	}
 	if handleErrorsProvide != nil {
 		r.handleErrors = handleErrorsProvide()
 	} else {
@@ -129,11 +127,11 @@ func (r *runner) Run(ctx context.Context, pidWCh, exitCodeCh chan<- int) {
 	r.log = illog.WithFields(LogFields(r.definition))
 	defer r.killChildren()
 	// no health writes once cancelled, as the config watcher may have deleted the record.
-	r.health.BindContext(ctx)
+	r.recorder.BindContext(ctx)
 	for {
 		waitForNextExecution := time.After(r.definition.Interval)
 		// each discovery-evaluation cycle is a round
-		r.health.BeginRound()
+		round := r.recorder.BeginRound()
 
 		// only cmd-channel run-requests require exit-code, and they only trigger a single instance
 		//var exitCodeCh chan int
@@ -143,15 +141,14 @@ func (r *runner) Run(ctx context.Context, pidWCh, exitCodeCh chan<- int) {
 
 		discovery, info, err := r.applyDiscovery()
 		if err != nil {
-			r.log.
-				WithError(helpers.ObfuscateSensitiveDataFromError(err)).
-				Error("can't fetch discovery items")
-			r.health.Failed("", helpers.ObfuscateSensitiveDataFromError(err).Error())
+			obfuscatedErr := helpers.ObfuscateSensitiveDataFromError(err)
+			r.log.WithError(obfuscatedErr).Error("can't fetch discovery items")
+			round.Failed("", obfuscatedErr.Error())
 		} else {
 			if when.All(r.definition.WhenConditions...) {
-				r.execute(ctx, discovery, info, pidWCh, exitCodeCh)
+				r.execute(ctx, round, discovery, info, pidWCh, exitCodeCh)
 			} else {
-				r.health.NeverExecuted()
+				round.NeverExecuted()
 				r.log.Debug("Integration conditions where not met, skipping execution")
 			}
 		}
@@ -246,7 +243,11 @@ func (r *runner) heartBeat() {
 // to finish
 // For long-time running integrations, avoids starting the next
 // discover-execute cycle until all the parallel processes have ended
-func (r *runner) execute(ctx context.Context, matches *databind.Values, discoveryInfo databind.DiscovererInfo, pidWCh, exitCodeCh chan<- int) {
+func (r *runner) execute(
+	ctx context.Context, round health.Round, matches *databind.Values, discoveryInfo databind.DiscovererInfo,
+	pidWCh, exitCodeCh chan<- int,
+) {
+	runCtx := ctx
 	ctx, txn := instrumentation.SelfInstrumentation.StartTransaction(ctx, "integration.v4."+r.definition.Name)
 	if hostname, ok := r.definition.ExecutorConfig.Environment["HOSTNAME"]; ok {
 		txn.AddAttribute("integration_hostname", hostname)
@@ -281,71 +282,100 @@ func (r *runner) execute(ctx context.Context, matches *databind.Values, discover
 	if err != nil {
 		txn.NoticeError(err)
 		r.log.WithError(err).Error("can't start integration")
-		r.health.Failed("", helpers.ObfuscateSensitiveDataFromError(err).Error())
+		round.Failed("", helpers.ObfuscateSensitiveDataFromError(err).Error())
 
 		return
 	}
 
 	// discovery resolved to zero matches: nothing was executed
 	if matches != nil && len(outputs) == 0 {
-		r.health.NeverExecuted()
+		round.NeverExecuted()
 
 		return
 	}
 
-	// Waits for all the integrations to finish and reads the standard output and errors
-	wg := sync.WaitGroup{}
-	waitForCurrent := make(chan struct{})
-	wg.Add(len(outputs) * 3)
-	for _, out := range outputs {
-		o := out
-
-		identity := ""
-
-		if matches != nil {
-			identity = health.DiscoveryIdentity(string(discoveryInfo.Type), o.ExtraLabels)
-		}
-
-		go func(txn instrumentation.Transaction) {
-			defer wg.Done()
-
-			r.handleLines(ctx, o.Receive.Stdout, o.ExtraLabels, o.EntityRewrite, identity)
-		}(txn)
-
-		go func(txn instrumentation.Transaction) {
-			defer wg.Done()
-			r.handleStderr(o.Receive.Stderr)
-		}(txn)
-
-		go func(txn instrumentation.Transaction) {
-			defer wg.Done()
-
-			r.handleErrors(ctx, r.recordExit(ctx, o.Receive.Errors, identity))
-		}(txn)
-	}
+	finished := r.handleOutputs(ctx, round, outputs, matches, discoveryInfo)
 
 	r.log.Debug("Waiting while the integration instances run.")
-	go func() {
-		wg.Wait()
-		// every process has ended and its stdout has been consumed
-		r.health.EndRound()
-		close(waitForCurrent)
-	}()
+	r.waitForRound(ctx, runCtx, round, finished)
+}
 
-	select {
-	case <-ctx.Done():
-		r.log.Debug("Integration has been interrupted. Finishing.")
-	case <-waitForCurrent:
-		r.log.Debug("Integration instances finished their execution. Waiting until next interval.")
+// handleOutputs reads the standard output, standard error and errors of every running instance in the background.
+// The returned channel is closed once every process has ended and its output has been consumed, which ends the
+// round.
+func (r *runner) handleOutputs(
+	ctx context.Context, round health.Round, outputs []integration.Output, matches *databind.Values,
+	discoveryInfo databind.DiscovererInfo,
+) <-chan struct{} {
+	finished := make(chan struct{})
+	wg := sync.WaitGroup{}
+	wg.Add(len(outputs) * 3)
+
+	for _, out := range outputs {
+		identity := ""
+		if matches != nil {
+			identity = health.DiscoveryIdentity(string(discoveryInfo.Type), out.ExtraLabels)
+		}
+
+		go func() {
+			defer wg.Done()
+
+			r.handleLines(ctx, round, out.Receive.Stdout, out.ExtraLabels, out.EntityRewrite, identity)
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			r.handleStderr(out.Receive.Stderr)
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			r.handleErrors(ctx, r.recordExit(ctx, round, out.Receive.Errors, identity))
+		}()
 	}
 
-	return
+	go func() {
+		wg.Wait()
+		round.EndRound()
+		close(finished)
+	}()
+
+	return finished
+}
+
+// waitForRound returns when the round's processes have ended (finished is closed) or ctx is done. A timeout,
+// unlike the runner being stopped (runCtx done), is recorded as the round's failure.
+func (r *runner) waitForRound(ctx, runCtx context.Context, round health.Round, finished <-chan struct{}) {
+	select {
+	case <-ctx.Done():
+		select {
+		case <-finished:
+			// the processes ended on their own as the timeout fired
+			r.log.Debug("Integration instances finished their execution. Waiting until next interval.")
+
+			return
+		default:
+		}
+
+		if runCtx.Err() == nil {
+			r.log.WithField("timeout", r.definition.Timeout).Debug("Integration timed out. Recording it as failed.")
+			round.Failed("", "integration timed out after "+r.definition.Timeout.String())
+		}
+
+		r.log.Debug("Integration has been interrupted. Finishing.")
+	case <-finished:
+		r.log.Debug("Integration instances finished their execution. Waiting until next interval.")
+	}
 }
 
 // recordExit records every process error as a health failure and forwards it, untouched, to the
 // errors handler. stderr never writes health.
-func (r *runner) recordExit(ctx context.Context, errs <-chan error, discoveryIdentity string) <-chan error {
-	if r.health == nil {
+func (r *runner) recordExit(
+	ctx context.Context, round health.Round, errs <-chan error, discoveryIdentity string,
+) <-chan error {
+	if r.recorder == nil {
 		return errs
 	}
 
@@ -358,7 +388,13 @@ func (r *runner) recordExit(ctx context.Context, errs <-chan error, discoveryIde
 				continue
 			}
 
-			r.health.Failed(discoveryIdentity, helpers.ObfuscateSensitiveDataFromError(err).Error())
+			obfuscatedErr := helpers.ObfuscateSensitiveDataFromError(err)
+			// after a timeout the kill error is not the cause: waitForRound records the timeout instead
+			if ctx.Err() == nil {
+				round.Failed(discoveryIdentity, obfuscatedErr.Error())
+			} else {
+				r.log.WithError(obfuscatedErr).Debug("Exit error after the integration was interrupted. Not recorded in health.")
+			}
 
 			select {
 			case forwarded <- err:
@@ -443,8 +479,8 @@ func (r *runner) logErrors(ctx context.Context, errs <-chan error) {
 
 //nolint:cyclop // complexity as before; only discoveryIdentity was added
 func (r *runner) handleLines(
-	ctx context.Context, stdout <-chan []byte, extraLabels data.Map, entityRewrite []data.EntityRewrite,
-	discoveryIdentity string,
+	ctx context.Context, round health.Round, stdout <-chan []byte, extraLabels data.Map,
+	entityRewrite []data.EntityRewrite, discoveryIdentity string,
 ) {
 	txn := instrumentation.TransactionFromContext(ctx)
 	payloadSize := 0
@@ -473,7 +509,7 @@ func (r *runner) handleLines(
 				continue
 			}
 
-			r.health.DataReceived()
+			round.DataReceived()
 			r.handleCmdReq(cr, r.definition)
 			continue
 		}
@@ -498,7 +534,7 @@ func (r *runner) handleLines(
 			}
 
 			// a config-protocol parent reports through the children it requests
-			r.health.DataReceived()
+			round.ConfigRequested()
 			r.handleConfig(cfgProtocol, r.cache, r.definition)
 			continue
 		}
@@ -508,10 +544,10 @@ func (r *runner) handleLines(
 		if err != nil {
 			// a failed emit isn't data, so a round with nothing else ends as "reporting empty data"
 			llog.WithError(err).Warn("Cannot emit integration payload")
-			r.recordInvalidOutput(err, line, discoveryIdentity)
+			r.recordInvalidOutput(round, err, line, discoveryIdentity)
 		} else {
 			r.heartBeat()
-			r.health.DataReceived()
+			round.DataReceived()
 		}
 
 		r.healthCheck.Do(func() {
@@ -528,12 +564,12 @@ func (r *runner) handleLines(
 
 // recordInvalidOutput notes the error of a line the emitter rejected because the integration's own output is at
 // fault. An agent-side forwarding failure isn't the integration's health (CDD), and a blank line is noise.
-func (r *runner) recordInvalidOutput(err error, line []byte, discoveryIdentity string) {
+func (r *runner) recordInvalidOutput(round health.Round, err error, line []byte, discoveryIdentity string) {
 	if !errors.Is(err, emitter.ErrInvalidPayload) || len(bytes.TrimSpace(line)) == 0 {
 		return
 	}
 
-	r.health.InvalidOutput(discoveryIdentity,
+	round.InvalidOutput(discoveryIdentity,
 		emitter.ErrInvalidPayload.Error()+": "+helpers.ObfuscateSensitiveDataFromError(err).Error())
 }
 

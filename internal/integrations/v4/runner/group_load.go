@@ -51,7 +51,8 @@ func NewLoadFn(cfg config2.YAML, agentAndCCFeatures *Features) LoadFn {
 
 			if cfgPath != "" {
 				// 1-based position of the instance within its config file.
-				i.HealthKey = &health.Key{Path: cfgPath, Index: strconv.Itoa(idx + 1)}
+				// The generation is stamped by Group.SetHealthRegistry.
+				i.HealthKey = &health.Key{Path: cfgPath, Index: strconv.Itoa(idx + 1), Generation: 0}
 			}
 
 			if agentAndCCFeatures == nil {

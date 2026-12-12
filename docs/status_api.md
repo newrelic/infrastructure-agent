@@ -12,6 +12,7 @@ When enabled by default these *endpoints* will be available locally:
 - `http://localhost:8003/v1/status`
 - `http://localhost:8003/v1/status/errors`
 - `http://localhost:8003/v1/status/entity`
+- `http://localhost:8003/v1/status/health/integrations`, when `integrations_health_enabled: true` (see [integrations health](integrations_health.md))
 
 ## JSON response shape
 

@@ -1,7 +1,7 @@
 // Copyright 2026 New Relic Corporation. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-//nolint:noctx
+//nolint:noctx // test requests to a local httptest server need no cancellation
 package httpapi
 
 import (
@@ -34,16 +34,16 @@ const (
 func newTestHealthRegistry() *health.InMemoryRegistry {
 	registry := health.NewInMemoryRegistry()
 
-	registry.Record(redisConfigPath, "0", health.Entry{
+	registry.Record(health.Key{Path: redisConfigPath, Index: "0", Generation: 0}, health.Entry{
 		Healthy: true, Status: statusRunning, LastError: "", StartTimeUnixNano: 100, StatusTimeUnixNano: 200,
 	})
-	registry.Record(redisConfigPath, "1", health.Entry{
+	registry.Record(health.Key{Path: redisConfigPath, Index: "1", Generation: 0}, health.Entry{
 		Healthy: false, Status: "failed", LastError: "connection refused", StartTimeUnixNano: 100, StatusTimeUnixNano: 300,
 	})
-	registry.Record(mysqlConfigPath, "0", health.Entry{
+	registry.Record(health.Key{Path: mysqlConfigPath, Index: "0", Generation: 0}, health.Entry{
 		Healthy: true, Status: statusRunning, LastError: "", StartTimeUnixNano: 110, StatusTimeUnixNano: 210,
 	})
-	registry.Record(windowsConfigPath, "0", health.Entry{
+	registry.Record(health.Key{Path: windowsConfigPath, Index: "0", Generation: 0}, health.Entry{
 		Healthy: true, Status: statusRunning, LastError: "", StartTimeUnixNano: 120, StatusTimeUnixNano: 220,
 	})
 
@@ -51,7 +51,7 @@ func newTestHealthRegistry() *health.InMemoryRegistry {
 }
 
 // newHealthRouter returns the status router of a server with the integrations health enabled on registry.
-func newHealthRouter(t *testing.T, registry IntegrationsHealthReader) http.Handler {
+func newHealthRouter(t *testing.T, registry *health.InMemoryRegistry) http.Handler {
 	t.Helper()
 
 	srv, err := NewServer(&noopReporter{}, &testemit.RecordEmitter{})
@@ -96,7 +96,7 @@ func TestIntegrationsHealth_ListAll_WireShape(t *testing.T) {
 	t.Parallel()
 
 	registry := health.NewInMemoryRegistry()
-	registry.Record(redisConfigPath, "1", health.Entry{
+	registry.Record(health.Key{Path: redisConfigPath, Index: "1", Generation: 0}, health.Entry{
 		Healthy: false, Status: "failed", LastError: "connection refused", StartTimeUnixNano: 100, StatusTimeUnixNano: 300,
 	})
 

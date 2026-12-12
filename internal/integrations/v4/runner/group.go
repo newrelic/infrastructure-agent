@@ -33,12 +33,25 @@ type Group struct {
 	configHandle         configrequest.HandleFn
 	terminateDefinitionQ chan string
 	idLookup             host.IDLookup
-	healthWriter         health.Writer // optional: nil disables health recording
+	healthRegistry       *health.InMemoryRegistry // optional: nil disables health recording
 }
 
-// SetHealthWriter enables health recording for every integration of the group.
-func (g *Group) SetHealthWriter(w health.Writer) {
-	g.healthWriter = w
+// SetHealthRegistry enables health recording into registry for every integration of the group. It stamps the
+// current registry generation of each config file into the health keys, so that once a delete or a reload of
+// the file advances it, the writes of these integrations, and of the config-protocol children that inherit
+// their keys, are dropped. Call it before Run: the keys are shared with the running integrations without a lock.
+func (g *Group) SetHealthRegistry(registry *health.InMemoryRegistry) {
+	g.healthRegistry = registry
+
+	if registry == nil {
+		return
+	}
+
+	for _, definition := range g.integrations {
+		if key := definition.HealthKey; key != nil {
+			key.Generation = registry.Generation(key.Path)
+		}
+	}
 }
 
 type runnerErrorHandler func(ctx context.Context, errs <-chan error)
@@ -74,7 +87,7 @@ func (g *Group) Run(ctx context.Context) (hasStartedAnyOHI bool) {
 	for _, integr := range g.integrations {
 		r := NewRunner(
 			integr, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle,
-			g.terminateDefinitionQ, g.idLookup, WithHealthWriter(g.healthWriter),
+			g.terminateDefinitionQ, g.idLookup, WithHealthRegistry(g.healthRegistry),
 		)
 		go r.Run(ctx, nil, nil)
 		hasStartedAnyOHI = true
@@ -93,7 +106,7 @@ func (g *Group) RunOnce(ctx context.Context) {
 		go func(definition integration.Definition) {
 			r := NewRunner(
 				definition, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle,
-				g.terminateDefinitionQ, g.idLookup, WithHealthWriter(g.healthWriter),
+				g.terminateDefinitionQ, g.idLookup, WithHealthRegistry(g.healthRegistry),
 			)
 			r.Run(ctx, nil, nil)
 			wg.Done()
