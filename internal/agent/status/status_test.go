@@ -157,7 +157,7 @@ func TestNewReporter_ReportErrors(t *testing.T) {
 	defer serverOk.Close()
 
 	serverTimeout := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(10 * time.Second)
+		time.Sleep(2 * time.Second)
 	}))
 	defer serverTimeout.Close()
 
@@ -180,7 +180,7 @@ func TestNewReporter_ReportErrors(t *testing.T) {
 		},
 	}}}
 
-	timeout := 10 * time.Millisecond
+	timeout := 500 * time.Millisecond // a shared CI runner can take over 10ms to answer a local request
 	transport := &http.Transport{}
 	emptyIDProvide := func() entity.Identity {
 		return entity.EmptyIdentity
@@ -285,7 +285,7 @@ func TestNewReporter_ReportHealth(t *testing.T) {
 	defer serverOk.Close()
 
 	serverTimeout := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(2 * time.Second)
 	}))
 	defer serverTimeout.Close()
 
@@ -324,7 +324,7 @@ func TestNewReporter_ReportHealth(t *testing.T) {
 		Error:   http2.ErrUnexepectedResponseCode.Error(),
 	}
 
-	timeout := 10 * time.Millisecond
+	timeout := 500 * time.Millisecond // a shared CI runner can take over 10ms to answer a local request
 	transport := &http.Transport{}
 	emptyIDProvide := func() entity.Identity {
 		return entity.EmptyIdentity
