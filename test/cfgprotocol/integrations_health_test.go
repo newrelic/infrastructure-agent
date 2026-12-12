@@ -25,7 +25,6 @@ import (
 
 // healthIntegrations are installed as copies of the spawner, which prints the payload a real integration of that
 // name reports.
-// healthIntegrations are the scenarios shared by the tests and their setup.
 //
 //nolint:gochecknoglobals // a slice can't be a constant
 var healthIntegrations = []string{"nri-redis", "nri-flex", "nri-ibmmq"}

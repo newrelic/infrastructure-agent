@@ -192,27 +192,65 @@ func Test_runner_health_invalidOutputIsTheLastError(t *testing.T) {
 func Test_runner_health_timeoutIsRecordedAsFailed(t *testing.T) {
 	t.Parallel()
 
-	// the timeout kills the process: it's an integration failure, unlike the runner being cancelled.
+	// a single run: the killed process' exit error arrives in the same round, like with interval > timeout.
 	timeout := 200 * time.Millisecond
 	registry := runOnceWithHealth(t, config.ConfigEntry{
 		Exec:    config.ShlexOpt{"sleep", "5"},
 		Timeout: &timeout,
 	}, nil)
 
-	// execute returns as soon as the timeout expires, the kill error arrives right after.
-	var entry health.Entry
-
-	require.Eventually(t, func() bool {
-		var found bool
-
-		entry, found = registry.Get(healthTestPath, healthTestIndex)
-
-		return found
-	}, 3*time.Second, 10*time.Millisecond)
-
+	entry, found := registry.Get(healthTestPath, healthTestIndex)
+	require.True(t, found)
 	assert.False(t, entry.Healthy)
 	assert.Equal(t, health.StatusFailed, entry.Status)
-	assert.NotEmpty(t, entry.LastError)
+	assert.Equal(t, "integration timed out after 200ms", entry.LastError)
+
+	// the kill error that follows must not replace the timeout as the cause.
+	assert.Never(t, func() bool {
+		entry, _ = registry.Get(healthTestPath, healthTestIndex)
+
+		return entry.LastError != "integration timed out after 200ms"
+	}, 500*time.Millisecond, 10*time.Millisecond, "a later error replaced the timeout as last_error")
+}
+
+func Test_runner_health_stoppedRunnerRecordsNothing(t *testing.T) {
+	t.Parallel()
+
+	def, err := integration.NewDefinition(config.ConfigEntry{
+		InstanceName: healthTestInstance,
+		Exec:         config.ShlexOpt{"sleep", "5"},
+	}, integration.ErrLookup, nil, nil)
+	require.NoError(t, err)
+
+	def.HealthKey = &health.Key{Path: healthTestPath, Index: healthTestIndex}
+
+	registry := health.NewInMemoryRegistry()
+	runner := NewRunner(
+		def, &testemit.RecordEmitter{}, nil, nil,
+		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
+		WithHealthRegistry(registry),
+	)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	pidCh := make(chan int, 1)
+	stopped := make(chan struct{})
+
+	go func() {
+		defer close(stopped)
+
+		runner.Run(ctx, pidCh, nil)
+	}()
+
+	// the process is running: stopping the runner kills it, which is neither a failure nor a timeout.
+	<-pidCh
+	cancel()
+	<-stopped
+
+	assert.Never(t, func() bool {
+		_, found := registry.Get(healthTestPath, healthTestIndex)
+
+		return found
+	}, 300*time.Millisecond, 10*time.Millisecond, "got %v", registry.ListAll())
 }
 
 func Test_runner_health_stderrNeverWritesHealth(t *testing.T) {

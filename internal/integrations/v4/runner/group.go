@@ -39,7 +39,7 @@ type Group struct {
 // SetHealthRegistry enables health recording into registry for every integration of the group. It stamps the
 // current registry generation of each config file into the health keys, so that once a delete or a reload of
 // the file advances it, the writes of these integrations, and of the config-protocol children that inherit
-// their keys, are dropped. Call it before Run.
+// their keys, are dropped. Call it before Run: the keys are shared with the running integrations without a lock.
 func (g *Group) SetHealthRegistry(registry *health.InMemoryRegistry) {
 	g.healthRegistry = registry
 

@@ -8,7 +8,12 @@ package health
 import (
 	"maps"
 	"sync"
+
+	"github.com/newrelic/infrastructure-agent/pkg/log"
 )
+
+//nolint:gochecknoglobals // component logger, as in the rest of the agent
+var hlog = log.WithComponent("integrations.health")
 
 // Entry is the health state of one integration instance at the last
 // time it was evaluated.
@@ -47,6 +52,9 @@ func (r *InMemoryRegistry) Record(key Key, entry Entry) {
 	defer r.mu.Unlock()
 
 	if key.Generation != r.generations[key.Path] {
+		hlog.WithField("path", key.Path).WithField("index", key.Index).
+			Debug("Dropping the health record of an instance stopped by a config change.")
+
 		return
 	}
 
@@ -155,4 +163,6 @@ func (r *InMemoryRegistry) DeletePath(path string) {
 	}
 
 	r.generations[path]++
+
+	hlog.WithField("path", path).WithField("generation", r.generations[path]).Debug("Deleted the health records.")
 }

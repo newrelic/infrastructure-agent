@@ -345,13 +345,22 @@ func (r *runner) handleOutputs(
 	return finished
 }
 
-// waitForRound returns when the round's processes have ended (finished is closed) or ctx is done. When ctx ended
-// by its timeout, while the runner's own runCtx is still live, it records the timeout as the round's failure: the
-// killed process' exit error may only arrive once the next round has begun, and is then dropped.
+// waitForRound returns when the round's processes have ended (finished is closed) or ctx is done. A timeout,
+// unlike the runner being stopped (runCtx done), is recorded as the round's failure.
 func (r *runner) waitForRound(ctx, runCtx context.Context, round health.Round, finished <-chan struct{}) {
 	select {
 	case <-ctx.Done():
+		select {
+		case <-finished:
+			// the processes ended on their own as the timeout fired
+			r.log.Debug("Integration instances finished their execution. Waiting until next interval.")
+
+			return
+		default:
+		}
+
 		if runCtx.Err() == nil {
+			r.log.WithField("timeout", r.definition.Timeout).Debug("Integration timed out. Recording it as failed.")
 			round.Failed("", "integration timed out after "+r.definition.Timeout.String())
 		}
 
@@ -379,7 +388,13 @@ func (r *runner) recordExit(
 				continue
 			}
 
-			round.Failed(discoveryIdentity, helpers.ObfuscateSensitiveDataFromError(err).Error())
+			obfuscatedErr := helpers.ObfuscateSensitiveDataFromError(err)
+			// after a timeout the kill error is not the cause: waitForRound records the timeout instead
+			if ctx.Err() == nil {
+				round.Failed(discoveryIdentity, obfuscatedErr.Error())
+			} else {
+				r.log.WithError(obfuscatedErr).Debug("Exit error after the integration was interrupted. Not recorded in health.")
+			}
 
 			select {
 			case forwarded <- err:

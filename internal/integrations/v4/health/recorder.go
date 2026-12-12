@@ -134,7 +134,7 @@ func (rd Round) DataReceived() {
 // "reporting empty data", but writes nothing: the children it requests report under the same key, and a
 // success written by the parent would hide their failures.
 func (rd Round) ConfigRequested() {
-	rd.write(true, StatusSuccess, func(r *Recorder) (string, bool) {
+	rd.write(false, "", func(r *Recorder) (string, bool) {
 		r.roundSawData++
 
 		return "", false
@@ -184,6 +184,9 @@ func (rd Round) write(healthy bool, status string, event func(r *Recorder) (last
 	defer rec.mu.Unlock()
 
 	if rd.id != rec.round {
+		hlog.WithField("path", rec.key.Path).WithField("index", rec.key.Index).
+			Debug("Dropping a health event of a round that has been replaced.")
+
 		return
 	}
 
