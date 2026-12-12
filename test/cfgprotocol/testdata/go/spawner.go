@@ -23,7 +23,7 @@ func main() {
 	sleepTime := flag.Duration("sleepTime", 2*time.Second, "")
 	mode := flag.String("mode", "short", "")
 	stderr := flag.String("stderr", "", "written to stderr before exiting")
-	exitCode := flag.Int("exitCode", 0, "")
+	exitCode := flag.Int("exitCode", 0, "process exit code")
 	configPath := os.Getenv("CONFIG_PATH")
 	flag.String("nri-process-name", "unknown", "")
 	flag.Parse()

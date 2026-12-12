@@ -38,10 +38,11 @@ func entryOf(t *testing.T, registry *InMemoryRegistry, key Key) Entry {
 	return entry
 }
 
+//nolint:funlen // one table case per recording branch
 func TestRecorder_RecordingBranches(t *testing.T) {
 	t.Parallel()
 
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 
 	cases := []struct {
 		name    string
@@ -53,9 +54,9 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "success: data line",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.DataReceived()
-				r.EndRound()
+				round := r.BeginRound()
+				round.DataReceived()
+				round.EndRound()
 			},
 			healthy: true,
 			status:  StatusSuccess,
@@ -64,9 +65,9 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "failure: process error",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.Failed("", "exit status 3")
-				r.EndRound()
+				round := r.BeginRound()
+				round.Failed("", "exit status 3")
+				round.EndRound()
 			},
 			healthy: false,
 			status:  StatusFailed,
@@ -75,8 +76,8 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "empty report: clean exit without data",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.EndRound()
+				round := r.BeginRound()
+				round.EndRound()
 			},
 			healthy: false,
 			status:  StatusEmptyData,
@@ -85,9 +86,9 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "empty report: invalid output only, with its error",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.InvalidOutput("pod=redis-0 ", "invalid integration output: bad line")
-				r.EndRound()
+				round := r.BeginRound()
+				round.InvalidOutput("pod=redis-0 ", "invalid integration output: bad line")
+				round.EndRound()
 			},
 			healthy: false,
 			status:  StatusEmptyData,
@@ -96,10 +97,10 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "success: invalid output next to data",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.InvalidOutput("", "invalid integration output: bad line")
-				r.DataReceived()
-				r.EndRound()
+				round := r.BeginRound()
+				round.InvalidOutput("", "invalid integration output: bad line")
+				round.DataReceived()
+				round.EndRound()
 			},
 			healthy: true,
 			status:  StatusSuccess,
@@ -108,11 +109,11 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "empty report: invalid output of an earlier round is cleared",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.InvalidOutput("", "invalid integration output: bad line")
-				r.EndRound()
-				r.BeginRound()
-				r.EndRound()
+				round := r.BeginRound()
+				round.InvalidOutput("", "invalid integration output: bad line")
+				round.EndRound()
+				round = r.BeginRound()
+				round.EndRound()
 			},
 			healthy: false,
 			status:  StatusEmptyData,
@@ -121,10 +122,10 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "failure: process error wins over invalid output",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.InvalidOutput("", "invalid integration output: bad line")
-				r.Failed("", "exit status 3")
-				r.EndRound()
+				round := r.BeginRound()
+				round.InvalidOutput("", "invalid integration output: bad line")
+				round.Failed("", "exit status 3")
+				round.EndRound()
 			},
 			healthy: false,
 			status:  StatusFailed,
@@ -133,8 +134,8 @@ func TestRecorder_RecordingBranches(t *testing.T) {
 		{
 			name: "never executed",
 			events: func(r *Recorder) {
-				r.BeginRound()
-				r.NeverExecuted()
+				round := r.BeginRound()
+				round.NeverExecuted()
 			},
 			healthy: true,
 			status:  StatusNeverExecuted,
@@ -163,14 +164,15 @@ func TestRecorder_StartTimeIsStable(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 	recorder := newTestRecorder(registry, key)
 
-	recorder.DataReceived()
+	round := recorder.BeginRound()
+	round.DataReceived()
 
 	first := entryOf(t, registry, key)
 
-	recorder.DataReceived()
+	round.DataReceived()
 
 	second := entryOf(t, registry, key)
 
@@ -181,15 +183,15 @@ func TestRecorder_StartTimeIsStable(t *testing.T) {
 func TestRecorder_StickyFailure(t *testing.T) {
 	t.Parallel()
 
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 	registry := NewInMemoryRegistry()
 	recorder := newTestRecorder(registry, key)
 
 	// a failure followed by a late success within the same round stays failed.
-	recorder.BeginRound()
-	recorder.Failed("", "exit status 1")
-	recorder.DataReceived()
-	recorder.EndRound()
+	round := recorder.BeginRound()
+	round.Failed("", "exit status 1")
+	round.DataReceived()
+	round.EndRound()
 
 	entry := entryOf(t, registry, key)
 	assert.False(t, entry.Healthy)
@@ -197,9 +199,9 @@ func TestRecorder_StickyFailure(t *testing.T) {
 	assert.Equal(t, "exit status 1", entry.LastError)
 
 	// a new round clears it.
-	recorder.BeginRound()
-	recorder.DataReceived()
-	recorder.EndRound()
+	round = recorder.BeginRound()
+	round.DataReceived()
+	round.EndRound()
 
 	entry = entryOf(t, registry, key)
 	assert.True(t, entry.Healthy)
@@ -210,14 +212,14 @@ func TestRecorder_StickyFailure(t *testing.T) {
 func TestRecorder_FailureAfterSuccessInSameRound(t *testing.T) {
 	t.Parallel()
 
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 	registry := NewInMemoryRegistry()
 	recorder := newTestRecorder(registry, key)
 
-	recorder.BeginRound()
-	recorder.DataReceived()
-	recorder.Failed("", "exit status 2")
-	recorder.EndRound()
+	round := recorder.BeginRound()
+	round.DataReceived()
+	round.Failed("", "exit status 2")
+	round.EndRound()
 
 	entry := entryOf(t, registry, key)
 	assert.False(t, entry.Healthy)
@@ -227,11 +229,11 @@ func TestRecorder_FailureAfterSuccessInSameRound(t *testing.T) {
 func TestRecorder_DiscoveryAggregation(t *testing.T) {
 	t.Parallel()
 
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 
 	k8sIdentity := DiscoveryIdentity(
 		testCommandDiscovery,
-		map[string]string{testPodName: testPodRedis0, "namespaceName": testNamespace},
+		map[string]string{annotationPodName: testPodRedis0, "namespaceName": testNamespace},
 	)
 	dockerIdentity := DiscoveryIdentity("docker", map[string]string{"containerName": testRedisName})
 
@@ -241,10 +243,10 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 		registry := NewInMemoryRegistry()
 		recorder := newTestRecorder(registry, key)
 
-		recorder.BeginRound()
-		recorder.DataReceived() // match 1
-		recorder.DataReceived() // match 2
-		recorder.EndRound()
+		round := recorder.BeginRound()
+		round.DataReceived() // match 1
+		round.DataReceived() // match 2
+		round.EndRound()
 
 		all := registry.ListAll()
 		require.Len(t, all, 1)
@@ -257,16 +259,16 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 		registry := NewInMemoryRegistry()
 		recorder := newTestRecorder(registry, key)
 
-		recorder.BeginRound()
-		recorder.DataReceived()
-		recorder.Failed(k8sIdentity, "exit status 1")
+		round := recorder.BeginRound()
+		round.DataReceived()
+		round.Failed(k8sIdentity, "exit status 1")
 
 		assert.Equal(t, "[pod=redis-0 namespace=prod] exit status 1", entryOf(t, registry, key).LastError)
 
 		// the most recent failing match wins, and the round stays failed
-		recorder.Failed(dockerIdentity, "exit status 7")
-		recorder.DataReceived()
-		recorder.EndRound()
+		round.Failed(dockerIdentity, "exit status 7")
+		round.DataReceived()
+		round.EndRound()
 
 		entry := entryOf(t, registry, key)
 		assert.False(t, entry.Healthy)
@@ -279,9 +281,9 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 		registry := NewInMemoryRegistry()
 		recorder := newTestRecorder(registry, key)
 
-		recorder.BeginRound()
-		recorder.DataReceived() // match 1 reports; match 2 exits cleanly with nothing
-		recorder.EndRound()
+		round := recorder.BeginRound()
+		round.DataReceived() // match 1 reports; match 2 exits cleanly with nothing
+		round.EndRound()
 
 		assert.Equal(t, StatusSuccess, entryOf(t, registry, key).Status)
 	})
@@ -290,44 +292,77 @@ func TestRecorder_DiscoveryAggregation(t *testing.T) {
 func TestRecorder_ConfigProtocolParentAndChildShareKey(t *testing.T) {
 	t.Parallel()
 
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 	registry := NewInMemoryRegistry()
 
 	// the child gets its own recorder (own round state) built from the parent's key.
 	parent := newTestRecorder(registry, key)
 	child := newTestRecorder(registry, key)
 
-	parent.BeginRound()
-	parent.DataReceived() // the config-protocol request line
-	parent.EndRound()
-	assert.True(t, entryOf(t, registry, key).Healthy)
+	// the config-protocol request line is data, but only the children it requests report.
+	parentRound := parent.BeginRound()
+	parentRound.ConfigRequested()
+	parentRound.EndRound()
 
-	child.BeginRound()
-	child.Failed("", "exit status 1")
+	_, found := registry.Get(key.Path, key.Index)
+	assert.False(t, found, "neither success nor an empty report before the child reports")
+
+	childRound := child.BeginRound()
+	childRound.Failed("", "exit status 1")
 	assert.False(t, entryOf(t, registry, key).Healthy, "child failure shows under the parent's key")
 	assert.Len(t, registry.ListAll()[key.Path], 1, "single shared record")
 
-	child.EndRound()
-	child.BeginRound()
-	child.DataReceived()
+	// the parent re-sends its config request: the child's failure stays.
+	parentRound = parent.BeginRound()
+	parentRound.ConfigRequested()
+	parentRound.EndRound()
+	assert.Equal(t, StatusFailed, entryOf(t, registry, key).Status, "the parent must not hide the child's failure")
+
+	childRound.EndRound()
+	childRound = child.BeginRound()
+	childRound.DataReceived()
 	assert.True(t, entryOf(t, registry, key).Healthy, "child recovery shows under the parent's key")
+}
+
+func TestRecorder_EventsOfAReplacedRoundAreDropped(t *testing.T) {
+	t.Parallel()
+
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
+	registry := NewInMemoryRegistry()
+	recorder := newTestRecorder(registry, key)
+
+	// round 1 times out, and round 2 starts before its process' exit error arrives.
+	timedOut := recorder.BeginRound()
+	timedOut.Failed("", "integration timed out")
+
+	next := recorder.BeginRound()
+	next.DataReceived()
+
+	timedOut.Failed("", "signal: killed")
+	timedOut.EndRound()
+
+	entry := entryOf(t, registry, key)
+	assert.Equal(t, StatusSuccess, entry.Status, "round 1's late events must not change round 2: %s", entry.LastError)
+
+	next.EndRound()
+	assert.Equal(t, StatusSuccess, entryOf(t, registry, key).Status)
 }
 
 func TestRecorder_ChildDataMasksParentCrash(t *testing.T) {
 	t.Parallel()
 
 	// accepted trade-off in the CDD: a child reporting real data can mask a parent that already crashed.
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 	registry := NewInMemoryRegistry()
 	parent := newTestRecorder(registry, key)
 	child := newTestRecorder(registry, key)
 
-	parent.BeginRound()
-	parent.Failed("", "exit status 2")
+	parentRound := parent.BeginRound()
+	parentRound.Failed("", "exit status 2")
 	assert.False(t, entryOf(t, registry, key).Healthy)
 
-	child.BeginRound()
-	child.DataReceived()
+	childRound := child.BeginRound()
+	childRound.DataReceived()
 
 	entry := entryOf(t, registry, key)
 	assert.True(t, entry.Healthy, "documented limitation: child data overwrites the parent failure")
@@ -337,19 +372,20 @@ func TestRecorder_ChildDataMasksParentCrash(t *testing.T) {
 func TestRecorder_CancelledContextAndNil(t *testing.T) {
 	t.Parallel()
 
-	key := Key{Path: recPath, Index: recIndex}
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
 	registry := NewInMemoryRegistry()
 	recorder := newTestRecorder(registry, key)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	recorder.BindContext(ctx)
-	recorder.DataReceived()
+	round := recorder.BeginRound()
+	round.DataReceived()
 	registry.DeletePath(key.Path) // e.g. config file deleted
 
 	cancel()
-	recorder.DataReceived()
-	recorder.Failed("", "boom")
-	recorder.EndRound()
+	round.DataReceived()
+	round.Failed("", "boom")
+	round.EndRound()
 
 	_, found := registry.Get(key.Path, key.Index)
 	assert.False(t, found, "recorder bound to a cancelled context must not resurrect the record")
@@ -357,14 +393,16 @@ func TestRecorder_CancelledContextAndNil(t *testing.T) {
 	var none *Recorder
 
 	assert.NotPanics(t, func() {
-		none.BeginRound()
-		none.DataReceived()
-		none.Failed("", "x")
-		none.NeverExecuted()
-		none.EndRound()
+		round := none.BeginRound()
+		round.DataReceived()
+		round.ConfigRequested()
+		round.Failed("", "x")
+		round.InvalidOutput("", "x")
+		round.NeverExecuted()
+		round.EndRound()
 		none.BindContext(context.Background())
 	})
 
 	assert.Nil(t, NewRecorder(nil, key))
-	assert.Nil(t, NewRecorder(registry, Key{Path: "", Index: ""}))
+	assert.Nil(t, NewRecorder(registry, Key{Path: "", Index: "", Generation: 0}))
 }

@@ -282,12 +282,11 @@ var aslog = wlog.WithComponent("AgentService").WithFields(logrus.Fields{
 // the manager's integrations.
 func newIntegrationsHealth(enabled bool, mgr *v4.Manager) *health.InMemoryRegistry {
 	if !enabled {
-		// a nil *InMemoryRegistry must never reach SetHealthWriter: as a Writer it is non-nil and panics.
 		return nil
 	}
 
 	registry := health.NewInMemoryRegistry()
-	mgr.SetHealthWriter(registry)
+	mgr.SetHealthRegistry(registry)
 
 	return registry
 }

@@ -52,13 +52,6 @@ type responseError struct {
 	Error string `json:"error"`
 }
 
-// IntegrationsHealthReader is the read-only view of the health registry that the status API needs.
-type IntegrationsHealthReader interface {
-	Get(path, index string) (health.Entry, bool)
-	ListByPath(path string) (map[string]health.Entry, bool)
-	ListAll() map[string]map[string]health.Entry
-}
-
 // Server runtime for status API server.
 type Server struct {
 	Ingest        ComponentConfig
@@ -71,7 +64,7 @@ type Server struct {
 	ingestReadyCh chan struct{}
 	timeout       time.Duration
 	// integrationsHealth is nil unless integrations_health_enabled is set; see EnableIntegrationsHealth.
-	integrationsHealth IntegrationsHealthReader
+	integrationsHealth *health.InMemoryRegistry
 }
 
 // ComponentConfig stores configuration for a server component.
@@ -129,9 +122,9 @@ func NewServer(r status.Reporter, em emitter.Emitter) (*Server, error) {
 	}, nil
 }
 
-// EnableIntegrationsHealth serves the records of reader on the status API. It must be called before Serve.
-func (s *Server) EnableIntegrationsHealth(reader IntegrationsHealthReader) {
-	s.integrationsHealth = reader
+// EnableIntegrationsHealth serves the records of registry on the status API. It must be called before Serve.
+func (s *Server) EnableIntegrationsHealth(registry *health.InMemoryRegistry) {
+	s.integrationsHealth = registry
 }
 
 // Serve serves status API requests and ingest.

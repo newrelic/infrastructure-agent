@@ -1,8 +1,8 @@
-// Copyright 2020 New Relic Corporation. All rights reserved.
+// Copyright 2026 New Relic Corporation. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 //go:build linux || windows
 
-//nolint:exhaustruct,exhaustruct_v5
+//nolint:exhaustruct,exhaustruct_v5 // tests set only the fields they exercise
 package cfgprotocol
 
 import (
@@ -25,7 +25,10 @@ import (
 
 // healthIntegrations are installed as copies of the spawner, which prints the payload a real integration of that
 // name reports.
-var healthIntegrations = []string{"nri-redis", "nri-flex", "nri-ibmmq"} //nolint:gochecknoglobals
+// healthIntegrations are the scenarios shared by the tests and their setup.
+//
+//nolint:gochecknoglobals // a slice can't be a constant
+var healthIntegrations = []string{"nri-redis", "nri-flex", "nri-ibmmq"}
 
 type expectedHealth struct {
 	healthy   bool
@@ -103,7 +106,8 @@ func (suite *CfgProtocolTestSuite) createHealthAgentAndStart(statusPort int) *ag
 	require.NoError(t, err)
 
 	for _, name := range healthIntegrations {
-		require.NoError(t, os.WriteFile(filepath.Join(niDir, name+exe), spawnerBin, 0o700)) //nolint:gosec
+		//nolint:gosec // the spawner copies must be executable
+		require.NoError(t, os.WriteFile(filepath.Join(niDir, name+exe), spawnerBin, 0o700))
 	}
 
 	a := agent.New(filepath.Join("testdata", "scenarios", "integrations_health"), niDir)
@@ -118,7 +122,7 @@ func (suite *CfgProtocolTestSuite) createHealthAgentAndStart(statusPort int) *ag
 func getHealthByFile(collect require.TestingT, url string) map[string]map[string]health.Entry {
 	client := http.Client{Timeout: 5 * time.Second}
 
-	resp, err := client.Get(url) //nolint:noctx
+	resp, err := client.Get(url) //nolint:noctx // the client timeout bounds this local test request
 	require.NoError(collect, err)
 
 	defer func() { _ = resp.Body.Close() }()

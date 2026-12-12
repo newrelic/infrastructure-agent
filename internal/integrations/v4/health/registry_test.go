@@ -38,7 +38,7 @@ func TestRegistry_RecordAndGet(t *testing.T) {
 			name:  "healthy entry",
 			path:  "/etc/newrelic-infra/integrations.d/redis-config.yaml",
 			index: "1",
-			entry: newTestEntry(true, "execution successfully", ""),
+			entry: newTestEntry(true, StatusSuccess, ""),
 		},
 		{
 			name:  "unhealthy entry",
@@ -53,7 +53,7 @@ func TestRegistry_RecordAndGet(t *testing.T) {
 			t.Parallel()
 
 			registry := NewInMemoryRegistry()
-			registry.Record(testCase.path, testCase.index, testCase.entry)
+			registry.Record(Key{Path: testCase.path, Index: testCase.index, Generation: 0}, testCase.entry)
 
 			got, found := registry.Get(testCase.path, testCase.index)
 			require.True(t, found)
@@ -70,7 +70,7 @@ func TestRegistry_GetMissing(t *testing.T) {
 	_, found := registry.Get("/does/not/exist.yaml", "1")
 	assert.False(t, found, "unknown path should not be found")
 
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
 
 	_, found = registry.Get(testRedisConfigPath, "2")
 	assert.False(t, found, "unknown index under a known path should not be found")
@@ -81,8 +81,8 @@ func TestRegistry_ListByPath(t *testing.T) {
 
 	registry := NewInMemoryRegistry()
 	path := "/etc/newrelic-infra/integrations.d/redis-config.yaml"
-	registry.Record(path, "1", newTestEntry(true, "execution successfully", ""))
-	registry.Record(path, "2", newTestEntry(false, "reporting empty data", ""))
+	registry.Record(Key{Path: path, Index: "1", Generation: 0}, newTestEntry(true, StatusSuccess, ""))
+	registry.Record(Key{Path: path, Index: "2", Generation: 0}, newTestEntry(false, StatusEmptyData, ""))
 
 	instances, found := registry.ListByPath(path)
 	require.True(t, found)
@@ -98,7 +98,7 @@ func TestRegistry_ListByPath_ReturnsCopy(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
 
 	instances, found := registry.ListByPath(testRedisConfigPath)
 	require.True(t, found)
@@ -113,8 +113,8 @@ func TestRegistry_ListAll(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
-	registry.Record("/etc/ibmmq-config.yaml", "1", newTestEntry(false, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
+	registry.Record(Key{Path: "/etc/ibmmq-config.yaml", Index: "1", Generation: 0}, newTestEntry(false, "", ""))
 
 	all := registry.ListAll()
 	assert.Len(t, all, 2)
@@ -126,7 +126,7 @@ func TestRegistry_ListAll_ReturnsCopy(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
 
 	all := registry.ListAll()
 	all[testRedisConfigPath]["1"] = newTestEntry(false, "", "")
@@ -143,8 +143,8 @@ func TestRegistry_Delete(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
-	registry.Record(testRedisConfigPath, "2", newTestEntry(false, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "2", Generation: 0}, newTestEntry(false, "", ""))
 
 	registry.Delete(testRedisConfigPath, "1")
 
@@ -169,7 +169,7 @@ func TestRegistry_Delete_LastIndexRemovesPath(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
 
 	registry.Delete(testRedisConfigPath, "1")
 
@@ -185,7 +185,7 @@ func TestRegistry_Delete_UnknownPathOrIndexIsNoop(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
 
 	assert.NotPanics(t, func() {
 		registry.Delete("/unknown.yaml", "1")
@@ -200,9 +200,9 @@ func TestRegistry_DeletePath(t *testing.T) {
 	t.Parallel()
 
 	registry := NewInMemoryRegistry()
-	registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
-	registry.Record(testRedisConfigPath, "2", newTestEntry(false, "", ""))
-	registry.Record("/etc/ibmmq-config.yaml", "1", newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
+	registry.Record(Key{Path: testRedisConfigPath, Index: "2", Generation: 0}, newTestEntry(false, "", ""))
+	registry.Record(Key{Path: "/etc/ibmmq-config.yaml", Index: "1", Generation: 0}, newTestEntry(true, "", ""))
 
 	registry.DeletePath(testRedisConfigPath)
 
@@ -237,7 +237,7 @@ func TestRegistry_ZeroValueIsUsable(t *testing.T) {
 	var registry InMemoryRegistry
 
 	assert.NotPanics(t, func() {
-		registry.Record(testRedisConfigPath, "1", newTestEntry(true, "", ""))
+		registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
 	}, "a zero-value InMemoryRegistry must self-initialize on first write")
 
 	got, found := registry.Get(testRedisConfigPath, "1")
@@ -267,7 +267,7 @@ func TestRegistry_ConcurrentAccess(t *testing.T) {
 
 			for iteration := range opsPerWorker {
 				index := strconv.Itoa(iteration%3 + 1)
-				registry.Record(path, index, Entry{
+				registry.Record(Key{Path: path, Index: index, Generation: 0}, Entry{
 					Healthy:            iteration%2 == 0,
 					Status:             "",
 					LastError:          "",
@@ -286,4 +286,26 @@ func TestRegistry_ConcurrentAccess(t *testing.T) {
 	}
 
 	waitGroup.Wait()
+}
+
+func TestRegistry_DeletePathDropsWritesOfOlderGenerations(t *testing.T) {
+	t.Parallel()
+
+	registry := NewInMemoryRegistry()
+	loaded := Key{Path: testRedisConfigPath, Index: "1", Generation: registry.Generation(testRedisConfigPath)}
+	registry.Record(loaded, newTestEntry(true, StatusSuccess, ""))
+
+	// the config file is reloaded: its old instances are stopped, but can still write for a moment.
+	registry.DeletePath(testRedisConfigPath)
+	registry.Record(loaded, newTestEntry(true, StatusSuccess, ""))
+
+	_, found := registry.ListByPath(testRedisConfigPath)
+	assert.False(t, found, "a write of an instance loaded before DeletePath must be dropped")
+
+	reloaded := Key{Path: testRedisConfigPath, Index: "1", Generation: registry.Generation(testRedisConfigPath)}
+	registry.Record(reloaded, newTestEntry(false, StatusFailed, "exit status 1"))
+
+	got, found := registry.Get(testRedisConfigPath, "1")
+	require.True(t, found, "the instances loaded after DeletePath write as usual")
+	assert.Equal(t, StatusFailed, got.Status)
 }

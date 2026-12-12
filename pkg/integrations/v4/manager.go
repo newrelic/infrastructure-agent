@@ -101,24 +101,18 @@ type Manager struct {
 	handleConfig             configrequest.HandleFn
 	tracker                  *track.Tracker
 	idLookup                 host.IDLookup
-	healthStore              HealthStore // optional: nil disables health recording
+	healthRegistry           *health.InMemoryRegistry // optional: nil disables health recording
 }
 
-// HealthStore is the health registry as the manager needs it: its runners write the records, and the manager
-// removes the records of a config file whose integrations it stops.
-type HealthStore interface {
-	health.Writer
-	DeletePath(path string)
-}
-
-// SetHealthWriter enables integration health recording. It must be called before the manager starts.
-// It also applies to the groups NewManager has already loaded, and to the ones loaded later.
-func (mgr *Manager) SetHealthWriter(w HealthStore) {
-	mgr.healthStore = w
+// SetHealthRegistry enables integration health recording into registry: the runners write the records, and
+// the manager removes the records of a config file whose integrations it stops. It must be called before the
+// manager starts. It also applies to the groups NewManager has already loaded, and to the ones loaded later.
+func (mgr *Manager) SetHealthRegistry(registry *health.InMemoryRegistry) {
+	mgr.healthRegistry = registry
 
 	for _, group := range mgr.runners.List() {
 		group.l.Lock()
-		group.runner.SetHealthWriter(w)
+		group.runner.SetHealthRegistry(registry)
 		group.l.Unlock()
 	}
 }
@@ -356,7 +350,7 @@ func (mgr *Manager) loadRunnerGroup(path string, cfg v4Config.YAML, cmdFF *runne
 		return nil, err
 	}
 
-	gr.SetHealthWriter(mgr.healthStore)
+	gr.SetHealthRegistry(mgr.healthRegistry)
 	mgr.featuresCache.Update(fc)
 
 	return newGroupContext(gr), nil
@@ -386,7 +380,7 @@ func (mgr *Manager) handleRequestsQueue(ctx context.Context) {
 			ds, _ := entry.Databind.DataSources()
 			r := runner.NewRunner(
 				entry.Definition, mgr.emitter, ds, nil, nil, nil, mgr.terminateDefinitionQueue, mgr.idLookup,
-				runner.WithHealthWriter(mgr.healthStore),
+				runner.WithHealthRegistry(mgr.healthRegistry),
 			)
 			runCtx, pidWCh := mgr.tracker.Track(ctx, entry.Definition.Hash(), &entry.Definition)
 			go r.Run(runCtx, pidWCh, nil)
@@ -521,9 +515,10 @@ func (mgr *Manager) stopRunnerGroup(fileName string) {
 		ctx.stop()
 		mgr.runners.Remove(fileName)
 
-		if mgr.healthStore != nil {
-			// the stopped runners write no more: a deleted file leaves no records, and a reload re-records its instances.
-			mgr.healthStore.DeletePath(fileName)
+		if mgr.healthRegistry != nil {
+			// the stopped runners, and the children they started, may still write: DeletePath advances the file's
+			// generation so those writes are dropped. A deleted file leaves no records, a reload re-records them.
+			mgr.healthRegistry.DeletePath(fileName)
 		}
 	}
 }

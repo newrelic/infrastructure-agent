@@ -1,9 +1,9 @@
-// Copyright 2020 New Relic Corporation. All rights reserved.
+// Copyright 2026 New Relic Corporation. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
 //go:build linux || darwin
 
-//nolint:exhaustruct,exhaustruct_v5
+//nolint:exhaustruct,exhaustruct_v5 // tests set only the fields they exercise
 package main
 
 import (

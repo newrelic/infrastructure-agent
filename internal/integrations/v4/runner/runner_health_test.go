@@ -1,14 +1,15 @@
-// Copyright New Relic Corporation. All rights reserved.
+// Copyright 2026 New Relic Corporation. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
 //go:build linux || darwin
 
-//nolint:exhaustruct,exhaustruct_v5
+//nolint:exhaustruct,exhaustruct_v5 // tests set only the fields they exercise
 package runner
 
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,7 +58,7 @@ func runOnceWithHealth(
 	runner := NewRunner(
 		def, &testemit.RecordEmitter{}, dSources, nil,
 		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
-		WithHealthWriter(registry),
+		WithHealthRegistry(registry),
 	)
 
 	// like in production, the context outlives Run: late process errors are still recorded.
@@ -243,7 +244,7 @@ func Test_runner_health_disabledWithoutWriter(t *testing.T) {
 
 	runner := NewRunner(def, &testemit.RecordEmitter{}, nil, nil, cmdrequest.NoopHandleFn,
 		configrequest.NoopHandleFn, nil, host.IDLookup{})
-	assert.Nil(t, runner.health)
+	assert.Nil(t, runner.recorder)
 }
 
 func Test_runner_health_discoveryWithoutMatchesIsNeverExecuted(t *testing.T) {
@@ -265,4 +266,95 @@ func Test_runner_health_discoveryFailureIsRecordedAsFailed(t *testing.T) {
 	assert.False(t, entry.Healthy)
 	assert.Equal(t, health.StatusFailed, entry.Status)
 	assert.NotEmpty(t, entry.LastError)
+}
+
+// healthTestPayload is a valid integration payload line.
+const healthTestPayload = `{"name":"com.newrelic.test","protocol_version":"1","integration_version":"1.0.0",` +
+	`"metrics":[{"event_type":"TestSample","value":"ok"}]}`
+
+// With the interval shorter than the timeout (the defaults are 30s and 120s), the next round starts as soon
+// as the timeout fires, and the killed process' exit error must not land in it.
+func Test_runner_health_timeoutKillStaysInItsRound(t *testing.T) {
+	t.Parallel()
+
+	runs := filepath.Join(t.TempDir(), "runs")
+	// run 1 hangs until the timeout kills it, run 2 reports data and exits, run 3 and later hang again.
+	script := fmt.Sprintf(
+		`n=$(($(cat %[1]s 2>/dev/null || echo 0)+1)); echo $n > %[1]s; `+
+			`if [ $n -eq 2 ]; then echo '%[2]s'; else exec sleep 5; fi`,
+		runs, healthTestPayload)
+
+	timeout := time.Second
+	def, err := integration.NewDefinition(config.ConfigEntry{
+		InstanceName: healthTestInstance,
+		Exec:         config.ShlexOpt{"sh", "-c", script},
+		Timeout:      &timeout,
+	}, integration.ErrLookup, nil, nil)
+	require.NoError(t, err)
+
+	def.Interval = 100 * time.Millisecond
+	def.HealthKey = &health.Key{Path: healthTestPath, Index: healthTestIndex}
+
+	registry := health.NewInMemoryRegistry()
+	runner := NewRunner(
+		def, &testemit.RecordEmitter{}, nil, nil,
+		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
+		WithHealthRegistry(registry),
+	)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	go runner.Run(ctx, nil, nil)
+
+	// once run 3 has started, run 2's round is over, and run 3 writes nothing before its own timeout.
+	require.Eventually(t, func() bool {
+		n, _ := os.ReadFile(runs)
+
+		return strings.TrimSpace(string(n)) == "3"
+	}, 5*time.Second, 10*time.Millisecond)
+
+	entry, found := registry.Get(healthTestPath, healthTestIndex)
+	require.True(t, found)
+	assert.Equal(t, health.StatusSuccess, entry.Status, "run 2 sent data and exited cleanly: %s", entry.LastError)
+}
+
+// A config-protocol parent re-sending its config request must not hide the failure of the child that
+// reports under the same key.
+func Test_runner_health_configRequestKeepsChildFailure(t *testing.T) {
+	t.Parallel()
+
+	key := health.Key{Path: healthTestPath, Index: healthTestIndex}
+	registry := health.NewInMemoryRegistry()
+
+	// the child, sharing its parent's key, failed its last run.
+	health.NewRecorder(registry, key).BeginRound().Failed("", "exit status 1")
+
+	cfgRequest := `{"config_protocol_version":"1","action":"register_config","config_name":"myconfig",` +
+		`"config":{"variables":{},"integrations":[{"name":"nri-test","exec":["echo {}"]}]}}`
+
+	def, err := integration.NewDefinition(config.ConfigEntry{
+		InstanceName: healthTestInstance,
+		Exec:         config.ShlexOpt{"sh", "-c", "echo '" + cfgRequest + "'"},
+		Interval:     "0",
+	}, integration.ErrLookup, nil, nil)
+	require.NoError(t, err)
+
+	def.HealthKey = &key
+
+	runner := NewRunner(
+		def, &testemit.RecordEmitter{}, nil, nil,
+		cmdrequest.NoopHandleFn, configrequest.NoopHandleFn, nil, host.IDLookup{},
+		WithHealthRegistry(registry),
+	)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+
+	// the parent's next run sends the same config request again and exits cleanly.
+	runner.Run(ctx, nil, nil)
+
+	entry, found := registry.Get(key.Path, key.Index)
+	require.True(t, found)
+	assert.Equal(t, health.StatusFailed, entry.Status, "a config request is not data: only the child reports")
 }

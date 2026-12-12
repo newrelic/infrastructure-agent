@@ -13,7 +13,6 @@ import (
 // shared by the health tests.
 const (
 	testCommandDiscovery = "command"
-	testPodName          = "podName"
 	testRedisName        = "redis"
 	testNamespace        = "prod"
 	testPodRedis0        = "redis-0"
@@ -33,13 +32,13 @@ func TestDiscoveryIdentity(t *testing.T) {
 		{
 			"kubernetes pod and namespace",
 			testCommandDiscovery,
-			map[string]string{testPodName: testPodRedis0, "namespaceName": testNamespace, "image": testRedisName},
+			map[string]string{annotationPodName: testPodRedis0, "namespaceName": testNamespace, "image": testRedisName},
 			"[pod=redis-0 namespace=prod] ",
 		},
 		{
 			"kubernetes alternative namespace key",
 			testCommandDiscovery,
-			map[string]string{testPodName: testPodRedis0, "namespace": "staging"},
+			map[string]string{annotationPodName: testPodRedis0, "namespace": "staging"},
 			"[pod=redis-0 namespace=staging] ",
 		},
 		{

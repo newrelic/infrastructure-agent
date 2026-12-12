@@ -662,7 +662,6 @@ func TestEmit_UnparsableOutputIsInvalidPayload(t *testing.T) {
 			}
 
 			err := versionAware.Emit(integration.Definition{}, nil, nil, []byte(testCase.output))
-			require.Error(t, err)
 			require.ErrorIs(t, err, ErrInvalidPayload)
 			assert.NotContains(t, err.Error(), ErrInvalidPayload.Error(), "the parse error keeps its own message")
 		})
