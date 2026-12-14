@@ -1,7 +1,6 @@
 // Copyright 2020 New Relic Corporation. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 //go:build linux
-// +build linux
 
 package linux
 
@@ -17,6 +16,8 @@ import (
 )
 
 func TestWatchFirstAvailable(t *testing.T) {
+	t.Parallel()
+
 	cases := []struct {
 		name   string
 		create []int // indexes of the candidate files that exist
@@ -29,15 +30,18 @@ func TestWatchFirstAvailable(t *testing.T) {
 		{name: "none exists", create: nil, want: -1},
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			candidates := []string{
 				filepath.Join(dir, "Installtid"),
 				filepath.Join(dir, "rpmdb.sqlite"),
 				filepath.Join(dir, "Packages.db"),
 			}
-			for _, i := range tc.create {
+
+			for _, i := range testCase.create {
 				require.NoError(t, os.WriteFile(candidates[i], nil, 0o600))
 			}
 
@@ -47,18 +51,19 @@ func TestWatchFirstAvailable(t *testing.T) {
 
 			got, err := watchFirstAvailable(watcher, candidates)
 
-			if tc.want == -1 {
+			if testCase.want == -1 {
 				require.Error(t, err)
-				assert.ErrorIs(t, err, fs.ErrNotExist)
+				require.ErrorIs(t, err, fs.ErrNotExist)
+
 				for _, candidate := range candidates {
-					assert.ErrorContains(t, err, candidate)
+					require.ErrorContains(t, err, candidate)
 				}
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, candidates[tc.want], got)
+			assert.Equal(t, candidates[testCase.want], got)
 		})
 	}
 }

@@ -124,12 +124,14 @@ func (p *rpmPlugin) parsePackageInfo(output string) (packages types.PluginInvent
 	return
 }
 
-// rpmDBTriggerFiles are the rpm database files whose writes signal a package change,
+// rpmDBTriggerFiles returns the rpm database files whose writes signal a package change,
 // in order of preference. Which one exists depends on the rpm version and backend.
-var rpmDBTriggerFiles = []string{
-	"/var/lib/rpm/Installtid",   // rpm <= 4.16
-	"/var/lib/rpm/rpmdb.sqlite", // rpm > 4.16 does not contain Installtid
-	"/var/lib/rpm/Packages.db",  // rpm 4.20 on SLES 16.0 uses the ndb backend
+func rpmDBTriggerFiles() []string {
+	return []string{
+		"/var/lib/rpm/Installtid",   // rpm <= 4.16
+		"/var/lib/rpm/rpmdb.sqlite", // rpm > 4.16 does not contain Installtid
+		"/var/lib/rpm/Packages.db",  // rpm 4.20 on SLES 16.0 uses the ndb backend
+	}
 }
 
 // watchFirstAvailable adds the first path that the watcher accepts and returns it.
@@ -165,7 +167,7 @@ func (p *rpmPlugin) Run() {
 	}
 
 	// Listening writes to a RPM database file used on packages modifications
-	watchedFile, err := watchFirstAvailable(watcher, rpmDBTriggerFiles)
+	watchedFile, err := watchFirstAvailable(watcher, rpmDBTriggerFiles())
 	if err != nil {
 		rpmlog.WithError(err).Error("can't setup trigger file watcher for rpm")
 		p.Unregister()
