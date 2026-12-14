@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/executor"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/when"
 	"github.com/newrelic/infrastructure-agent/pkg/databind/pkg/databind"
 	cfgreq "github.com/newrelic/infrastructure-agent/pkg/integrations/configrequest/protocol"
@@ -47,8 +48,11 @@ type Definition struct {
 	WhenConditions  []when.Condition
 	CmdChanReq      *ctx.CmdChannelRequest // not empty: command-channel run/stop integration requests
 	CfgProtocol     *cfgreq.Context
-	runnable        executor.Executor
-	newTempFile     func(template []byte) (string, error)
+	// HealthKey is the health registry record this definition reports to. Nil when health isn't tracked.
+	// Config-protocol children inherit their parent's key. It is not part of Hash().
+	HealthKey   *health.Key
+	runnable    executor.Executor
+	newTempFile func(template []byte) (string, error)
 }
 
 func (d *Definition) Hash() string {

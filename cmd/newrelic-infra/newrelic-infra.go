@@ -37,6 +37,7 @@ import (
 	"github.com/newrelic/infrastructure-agent/internal/feature_flags"
 	"github.com/newrelic/infrastructure-agent/internal/httpapi"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/files"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/v3legacy"
 	"github.com/newrelic/infrastructure-agent/internal/socketapi"
@@ -277,6 +278,19 @@ var aslog = wlog.WithComponent("AgentService").WithFields(logrus.Fields{
 	"service": svcName,
 })
 
+// newIntegrationsHealth returns nil when disabled. Otherwise the returned registry records the health of
+// the manager's integrations.
+func newIntegrationsHealth(enabled bool, mgr *v4.Manager) *health.InMemoryRegistry {
+	if !enabled {
+		return nil
+	}
+
+	registry := health.NewInMemoryRegistry()
+	mgr.SetHealthRegistry(registry)
+
+	return registry
+}
+
 func initializeAgentAndRun(c *config.Config, logFwCfg config.LogForward) error {
 	pluginSourceDirs := getPluginSourceDirs(c)
 
@@ -393,6 +407,13 @@ func initializeAgentAndRun(c *config.Config, logFwCfg config.LogForward) error {
 		agt.Context.IDLookup(),
 	)
 
+	if c.IntegrationsHealthEnabled && !c.StatusServerEnabled {
+		aslog.Warn("integrations_health_enabled has no effect unless status_server_enabled is set too.")
+	}
+
+	// health is only served by the status server: without it, recording would be wasted work.
+	healthRegistry := newIntegrationsHealth(c.IntegrationsHealthEnabled && c.StatusServerEnabled, integrationManager)
+
 	// Command channel handlers
 	backoffSecsC := make(chan int, 1) // 1 won't block on initial cmd-channel fetch
 	boHandler := ccBackoff.NewHandler(backoffSecsC)
@@ -447,6 +468,10 @@ func initializeAgentAndRun(c *config.Config, logFwCfg config.LogForward) error {
 			if err != nil {
 				aslog.WithError(err).Error("cannot run api server")
 			} else {
+				if healthRegistry != nil {
+					apiSrv.EnableIntegrationsHealth(healthRegistry)
+				}
+
 				go apiSrv.Serve(agt.Context.Ctx)
 			}
 		}

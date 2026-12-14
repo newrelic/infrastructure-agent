@@ -20,6 +20,7 @@ import (
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/fs"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/runner"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/emitter"
@@ -100,6 +101,20 @@ type Manager struct {
 	handleConfig             configrequest.HandleFn
 	tracker                  *track.Tracker
 	idLookup                 host.IDLookup
+	healthRegistry           *health.InMemoryRegistry // optional: nil disables health recording
+}
+
+// SetHealthRegistry enables integration health recording into registry: the runners write the records, and
+// the manager removes the records of a config file whose integrations it stops. It must be called before the
+// manager starts. It also applies to the groups NewManager has already loaded, and to the ones loaded later.
+func (mgr *Manager) SetHealthRegistry(registry *health.InMemoryRegistry) {
+	mgr.healthRegistry = registry
+
+	for _, group := range mgr.runners.List() {
+		group.l.Lock()
+		group.runner.SetHealthRegistry(registry)
+		group.l.Unlock()
+	}
 }
 
 // groupContext pairs a runner.Group with its cancellation context
@@ -335,6 +350,7 @@ func (mgr *Manager) loadRunnerGroup(path string, cfg v4Config.YAML, cmdFF *runne
 		return nil, err
 	}
 
+	gr.SetHealthRegistry(mgr.healthRegistry)
 	mgr.featuresCache.Update(fc)
 
 	return newGroupContext(gr), nil
@@ -362,7 +378,10 @@ func (mgr *Manager) handleRequestsQueue(ctx context.Context) {
 			}
 		case entry := <-mgr.configEntryQueue:
 			ds, _ := entry.Databind.DataSources()
-			r := runner.NewRunner(entry.Definition, mgr.emitter, ds, nil, nil, nil, mgr.terminateDefinitionQueue, mgr.idLookup)
+			r := runner.NewRunner(
+				entry.Definition, mgr.emitter, ds, nil, nil, nil, mgr.terminateDefinitionQueue, mgr.idLookup,
+				runner.WithHealthRegistry(mgr.healthRegistry),
+			)
 			runCtx, pidWCh := mgr.tracker.Track(ctx, entry.Definition.Hash(), &entry.Definition)
 			go r.Run(runCtx, pidWCh, nil)
 
@@ -495,6 +514,12 @@ func (mgr *Manager) stopRunnerGroup(fileName string) {
 			Info("integration file modified or deleted. Stopping running processes, if any")
 		ctx.stop()
 		mgr.runners.Remove(fileName)
+
+		if mgr.healthRegistry != nil {
+			// the stopped runners, and the children they started, may still write: DeletePath advances the file's
+			// generation so those writes are dropped. A deleted file leaves no records, a reload re-records them.
+			mgr.healthRegistry.DeletePath(fileName)
+		}
 	}
 }
 

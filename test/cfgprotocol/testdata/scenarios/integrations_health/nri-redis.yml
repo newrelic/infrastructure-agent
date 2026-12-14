@@ -1,0 +1,14 @@
+# instance 1 reports data, instance 2 fails like nri-redis does when the server is unreachable
+integrations:
+  - name: nri-redis
+    cli_args: ["-path", "testdata/payloads/health/nri-redis.json", "-sleepTime", "0s"]
+  - name: nri-redis
+    cli_args:
+      - "-path"
+      - "testdata/payloads/health/empty.txt"
+      - "-sleepTime"
+      - "0s"
+      - "-stderr"
+      - "[ERR] Can't connect to redis: dial tcp 127.0.0.1:6379: connect: connection refused"
+      - "-exitCode"
+      - "1"

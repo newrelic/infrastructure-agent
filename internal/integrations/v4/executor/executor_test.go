@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -166,6 +167,37 @@ func TestRunnable_Execute_FDsNotLeakedWhenFileDoesNotExist(t *testing.T) {
 	// (handlers might be: runner.handleStderr or Supervisor.handleStdErr)
 	assert.NotEmpty(t, string(<-to.Stderr))
 	testhelp.AssertChanIsClosed(t, to.Stderr)
+}
+
+// A process that can't start reports one error, the start error, and nothing that would hide it.
+//
+//nolint:paralleltest // leaktest counts every goroutine in the process
+func TestRunnable_Execute_StartFailureReportsOnlyTheCause(t *testing.T) {
+	defer leaktest.Check(t)()
+
+	// GIVEN a runnable whose executable doesn't exist (run directly, so the start itself fails)
+	missing := filepath.Join(t.TempDir(), "does-not-exist")
+	r := FromCmdSlice([]string{missing}, execConfig(t))
+	exitCodeCh := make(chan int, 1)
+
+	// WHEN it is executed
+	output := r.Execute(context.Background(), nil, exitCodeCh)
+	<-output.Done
+
+	// THEN the start error is the only error, and it names the executable
+	var errs []error
+	for err := range output.Errors {
+		errs = append(errs, err)
+	}
+
+	require.Len(t, errs, 1, "errors: %v", errs)
+	assert.Contains(t, errs[0].Error(), filepath.Base(missing)) // Windows may quote the path, doubling backslashes
+	assert.NotContains(t, errs[0].Error(), "not started")
+
+	// AND an unknown exit code is still notified, AND the output channels are closed
+	assert.Equal(t, unknownErrExitCode, <-exitCodeCh)
+	testhelp.AssertChanIsClosed(t, output.Stdout)
+	testhelp.AssertChanIsClosed(t, output.Stderr)
 }
 
 func TestRunnable_Execute_Blocked(t *testing.T) {

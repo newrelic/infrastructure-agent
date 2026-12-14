@@ -85,6 +85,8 @@ func NewHandleFn(configProtocolQueue chan<- Entry, terminateDefinitionQueue chan
 				return
 			}
 
+			// The child reports health under its parent's key.
+			def.HealthKey = parentDefinition.HealthKey
 			def.CfgProtocol = &protocol.Context{ParentName: parentDefinition.Name, ConfigName: cfgProtocol.Name()}
 
 			if cfgDefinitions.Add(def) {
