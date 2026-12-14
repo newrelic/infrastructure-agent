@@ -15,7 +15,10 @@ import (
 
 // errInstancePrincipalUnavailable is a stand-in for the real OCI SDK error returned when
 // instance principal authentication is unavailable, used to test Phase 2 graceful degradation.
-var errInstancePrincipalUnavailable = errors.New("instance principal unavailable")
+var (
+	errInstancePrincipalUnavailable = errors.New("instance principal unavailable")
+	errGCPProjectIDUnavailable      = errors.New("gcp project id unavailable")
+)
 
 type fakeHarvester struct {
 	mock.Mock
@@ -244,13 +247,29 @@ func TestGetHostInfo(t *testing.T) {
 				assert.Equal(t, "", data.RegionAWS)
 				assert.Equal(t, "", data.RegionAzure)
 				assert.Equal(t, "", data.RegionOCI)
-				assert.Equal(t, "us-east-1", data.RegionGCP)
+				assert.Equal(t, "us-central1-c", data.RegionGCP)
+				assert.Equal(t, "us-central1", data.GCPRegion)
+				assert.Equal(t, "my-gcp-project", data.GCPProjectID)
 				assert.Equal(t, "", data.RegionAlibaba)
 				assert.NoError(t, err)
 			},
 			setMock: func(h *fakeHarvester) {
 				h.On("GetCloudType").Return(cloud.TypeGCP)
-				h.On("GetRegion").Return("us-east-1", nil)
+				h.On("GetRegion").Return("us-central1", nil)
+				h.On("GetAccountID").Return("my-gcp-project", nil)
+				h.On("GetZone").Return("us-central1-c", nil)
+			},
+		},
+		{
+			name: "cloud gcp project id error",
+			assertions: func(data *HostInfoData, err error) {
+				assert.Empty(t, data.GCPProjectID)
+				assert.Error(t, err)
+			},
+			setMock: func(h *fakeHarvester) {
+				h.On("GetCloudType").Return(cloud.TypeGCP)
+				h.On("GetRegion").Return("us-central1", nil)
+				h.On("GetAccountID").Return("", errGCPProjectIDUnavailable)
 			},
 		},
 		{
