@@ -62,12 +62,12 @@ jobs:
       LOCK_OWNER: agent-v2-sync_${{ inputs.environment }}_${{ github.run_id }}
     steps:
       - name: Checkout Infra Agent repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: master
 
       - name: Checkout s3-pit-restore repository for aws-credentials setup script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: newrelic-forks/s3-pit-restore
           ref: master

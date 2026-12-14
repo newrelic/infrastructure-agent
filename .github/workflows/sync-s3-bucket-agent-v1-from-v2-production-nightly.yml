@@ -37,12 +37,12 @@ jobs:
       LOCK_OWNER: agent-v2-nightly_production_${{ github.run_id }}
     steps:
       - name: Checkout Infra Agent repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: master
 
       - name: Checkout s3-pit-restore repository for aws-credentials setup script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: newrelic-forks/s3-pit-restore
           ref: master
@@ -165,7 +165,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Notify failure via Slack
-        uses: archive/github-actions-slack@master
+        uses: archive/github-actions-slack@v3.1.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.COREINT_SLACK_TOKEN }}
           slack-channel: ${{ secrets.COREINT_SLACK_CHANNEL }}

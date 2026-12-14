@@ -86,7 +86,7 @@ jobs:
           dest_prefix="${dest_prefix%/}"
           echo "ACCESS_POINT_HOST=${{ needs.config.outputs.s3_website_url }}/${{ env.FIXED_PREFIX }}/${dest_prefix}" >> $GITHUB_ENV
 
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.BRANCH }}
 
@@ -94,7 +94,7 @@ jobs:
         run: git tag ${{ env.FAKE_TAG }}
 
       - name: Login to DockerHub
-        uses: docker/login-action@v1
+        uses: docker/login-action@v4
         with:
           username: ${{ env.DOCKER_HUB_ID }}
           password: ${{ env.DOCKER_HUB_PASSWORD }}
@@ -199,7 +199,7 @@ jobs:
           FIPS: "-fips"
       - name: Test FIPS binaries for fips compliance
         if: ${{ inputs.BUILD_MODE == 'ALL' || inputs.BUILD_MODE == 'FIPS' }}
-        uses: newrelic/coreint-automation/test-fips-action@v3
+        uses: newrelic/coreint-automation/test-fips-action@v4
         with:
           binaries_path: "./dist"
 
