@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -670,7 +671,8 @@ func TestWithLogger(t *testing.T) {
 	require.NoError(t, err)
 
 	defer func() {
-		assert.NoError(t, os.RemoveAll(tmp))
+		// Rotation purges and compresses in the background, so files can still be created while removing.
+		assert.Eventually(t, func() bool { return os.RemoveAll(tmp) == nil }, 5*time.Second, 50*time.Millisecond)
 	}()
 
 	logFile := filepath.Join(tmp, "newrelic-infra.log")
@@ -697,13 +699,19 @@ func TestWithLogger(t *testing.T) {
 	SetOutput(file)
 	SetLevel(logrus.TraceLevel)
 
+	var writer sync.WaitGroup
+
 	// restore
 	defer func() {
+		// The writer must stop before the file is closed and the output restored.
+		writer.Wait()
 		SetOutput(outBk)
 		SetLevel(levelBk)
 	}()
 
+	writer.Add(1)
 	go func() {
+		defer writer.Done()
 		// Write to logger
 		for i := 0; i < 100; i++ {
 			w.l.Debug("test")

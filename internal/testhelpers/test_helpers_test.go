@@ -33,7 +33,26 @@ func TestEventually_Timeout(t *testing.T) {
 func TestEventually_Success(t *testing.T) {
 	num := 3
 	Eventually(t, 5*time.Second, func(t require.TestingT) {
-		require.Equal(t, 0, num)
 		num--
+		require.Equal(t, 0, num)
+	})
+}
+
+func TestEventually_FailNowStopsAttempt(t *testing.T) {
+	t.Parallel()
+
+	attempts := 0
+
+	Eventually(t, 5*time.Second, func(attempt require.TestingT) {
+		attempts++
+
+		var sample *int
+		if attempts > 1 {
+			sample = &attempts
+		}
+
+		require.NotNil(attempt, sample)
+		// Panics with a nil pointer if the failed require above did not stop the attempt.
+		_ = *sample
 	})
 }

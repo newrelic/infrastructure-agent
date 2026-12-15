@@ -34,6 +34,11 @@ type FakeDeltaEntry struct {
 	BodySize int
 }
 
+const (
+	deltaDirPerm  os.FileMode = 0o755
+	deltaFilePerm os.FileMode = 0o644
+)
+
 // PopulateDeltas creates a set of synthetic, fake deltas for a given entity, in the given data directory.
 // The deltas will be inserted in the dataDir/.delta_repo folder.
 func PopulateDeltas(dataDir string, entityKey string, deltasInfos []FakeDeltaEntry) {
@@ -56,15 +61,15 @@ func PopulateDeltas(dataDir string, entityKey string, deltasInfos []FakeDeltaEnt
 		}
 		// Write it into the data directory
 		deltaDir := path.Join(dataDir, ".delta_repo", categoryTerm[0], helpers.SanitizeFileName(entityKey))
-		panicIfErr(os.MkdirAll(deltaDir, 0755))
-		file, err := os.OpenFile(path.Join(deltaDir, categoryTerm[1]+".json"), os.O_CREATE|os.O_WRONLY, 0644)
+		panicIfErr(os.MkdirAll(deltaDir, deltaDirPerm))
+		file, err := os.OpenFile(path.Join(deltaDir, categoryTerm[1]+".json"), os.O_CREATE|os.O_WRONLY, deltaFilePerm)
 		panicIfErr(err)
 		_, err = file.Write(bodyJson)
 		_ = file.Close()
 		panicIfErr(err)
 
 		// Then write a lot of deltas for this directory
-		file, err = os.OpenFile(path.Join(deltaDir, categoryTerm[1]+".pending"), os.O_CREATE|os.O_WRONLY, 0644)
+		file, err = os.OpenFile(path.Join(deltaDir, categoryTerm[1]+".pending"), os.O_CREATE|os.O_WRONLY, deltaFilePerm)
 		panicIfErr(err)
 		size = 0
 		delta := inventoryapi.RawDelta{
@@ -192,6 +197,23 @@ func (te *testResult) FailNow() {
 	te.failed = true
 	te.Unlock()
 	te.failCh <- errors.New("test failed")
+	// Stop this attempt, like testing.T does, so code after a failed require is not run.
+	panic(errFailNow{})
+}
+
+// errFailNow is the panic value FailNow uses to end an attempt; runAttempt recovers it.
+type errFailNow struct{}
+
+func runAttempt(testFunc func(_ require.TestingT), result *testResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(errFailNow); !ok {
+				panic(r)
+			}
+		}
+	}()
+
+	testFunc(result)
 }
 
 func (te *testResult) HasFailed() bool {
@@ -214,7 +236,7 @@ func Eventually(t *testing.T, timeout time.Duration, testFunc func(_ require.Tes
 		for ctx.Err() == nil {
 			result := testResult{failed: false, errorCh: errorCh, failCh: failCh}
 			// Executing the function to test
-			testFunc(&result)
+			runAttempt(testFunc, &result)
 			// If the function didn't reported failure and didn't reached timeout
 			if !result.HasFailed() && ctx.Err() == nil {
 				success <- 1
