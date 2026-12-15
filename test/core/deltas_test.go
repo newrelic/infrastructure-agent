@@ -438,7 +438,12 @@ func (s *InventoryTestSuite) TestDeltas_HarvestAfterStoreCleanup() {
 	a.RegisterPlugin(plugins.NewCustomAttrsPlugin(a.Context))
 	go a.Run()
 
-	plugin.harvest()
+	// The sync inventory loop waits for every plugin to report before its first reap, so the dummy
+	// plugin must harvest for anything to be sent. The async handler doesn't wait: a dummy delta could
+	// go out before the custom attributes and take the response meant for them.
+	if !s.AsyncInventoryHandlerEnabled {
+		plugin.harvest()
+	}
 
 	// That has successfully submitted data on start
 	var req1 http.Request
