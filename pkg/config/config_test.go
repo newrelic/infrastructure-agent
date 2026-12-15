@@ -720,6 +720,12 @@ func TestPublicFields_AgentControlManagedEnvVars(t *testing.T) {
 			setValue:   func(cfg *Config) { cfg.StatusServerPort = 18003 },
 			expected:   "18003",
 		},
+		{
+			name:       "integrations_health_enabled",
+			yamlOption: "integrations_health_enabled",
+			setValue:   func(cfg *Config) { cfg.IntegrationsHealthEnabled = true },
+			expected:   "true",
+		},
 	}
 
 	for _, testCase := range cases {
@@ -862,6 +868,64 @@ func TestLoadYamlConfig_disablePluginDefaultDirScan(t *testing.T) {
 			assert.Equal(t, testCase.want, cfg.DisablePluginDefaultDirScan)
 		})
 	}
+}
+
+func TestLoadYamlConfig_integrationsHealthEnabled(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		yaml string
+		want bool
+	}{
+		{
+			// The feature is opt-in: customers that don't set the option must not get it.
+			name: "omitted defaults to false",
+			yaml: `license_key: "xxx"`,
+			want: false,
+		},
+		{
+			name: "explicitly enabled",
+			yaml: "license_key: \"xxx\"\nintegrations_health_enabled: true",
+			want: true,
+		},
+		{
+			name: "explicitly disabled",
+			yaml: "license_key: \"xxx\"\nintegrations_health_enabled: false",
+			want: false,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			tmp, err := createTestFile([]byte(testCase.yaml))
+			require.NoError(t, err)
+
+			defer os.Remove(tmp.Name())
+
+			cfg, err := LoadConfig(tmp.Name())
+			require.NoError(t, err)
+
+			assert.Equal(t, testCase.want, cfg.IntegrationsHealthEnabled)
+		})
+	}
+}
+
+// Not parallel: t.Setenv can't be used from parallel tests, as the environment is shared by the whole process.
+func TestLoadConfig_integrationsHealthEnabledFromEnv(t *testing.T) {
+	t.Setenv("NRIA_INTEGRATIONS_HEALTH_ENABLED", "true")
+
+	tmp, err := createTestFile([]byte(`license_key: "xxx"`))
+	require.NoError(t, err)
+
+	defer os.Remove(tmp.Name())
+
+	cfg, err := LoadConfig(tmp.Name())
+	require.NoError(t, err)
+
+	assert.True(t, cfg.IntegrationsHealthEnabled)
 }
 
 func TestLoadYamlConfig_safeDirCheckEnabled(t *testing.T) {
