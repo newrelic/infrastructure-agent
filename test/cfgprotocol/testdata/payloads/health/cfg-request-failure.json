@@ -1,0 +1,13 @@
+{
+  "config_protocol_version": "1",
+  "action": "register_config",
+  "config_name": "health-child-failure",
+  "config": {
+    "integrations": [
+      {
+        "name": "nri-redis",
+        "cli_args": ["-path", "testdata/payloads/health/empty.txt", "-sleepTime", "0s", "-exitCode", "10"]
+      }
+    ]
+  }
+}

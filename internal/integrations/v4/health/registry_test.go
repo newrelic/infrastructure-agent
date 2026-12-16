@@ -139,63 +139,6 @@ func TestRegistry_ListAll_ReturnsCopy(t *testing.T) {
 	assert.False(t, found, "adding to the returned map must not affect the registry")
 }
 
-func TestRegistry_Delete(t *testing.T) {
-	t.Parallel()
-
-	registry := NewInMemoryRegistry()
-	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
-	registry.Record(Key{Path: testRedisConfigPath, Index: "2", Generation: 0}, newTestEntry(false, "", ""))
-
-	registry.Delete(testRedisConfigPath, "1")
-
-	_, found := registry.Get(testRedisConfigPath, "1")
-	assert.False(t, found, "deleted index must be unreachable via Get")
-
-	instances, found := registry.ListByPath(testRedisConfigPath)
-	require.True(t, found, "sibling index must leave the path tracked")
-	assert.Len(t, instances, 1)
-	_, hasDeleted := instances["1"]
-	assert.False(t, hasDeleted, "deleted index must be unreachable via ListByPath")
-
-	_, hasSibling := instances["2"]
-	assert.True(t, hasSibling, "sibling index must be untouched")
-
-	all := registry.ListAll()
-	_, hasDeleted = all[testRedisConfigPath]["1"]
-	assert.False(t, hasDeleted, "deleted index must be unreachable via ListAll")
-}
-
-func TestRegistry_Delete_LastIndexRemovesPath(t *testing.T) {
-	t.Parallel()
-
-	registry := NewInMemoryRegistry()
-	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
-
-	registry.Delete(testRedisConfigPath, "1")
-
-	_, found := registry.ListByPath(testRedisConfigPath)
-	assert.False(t, found, "path with no remaining instances must not be tracked")
-
-	all := registry.ListAll()
-	_, found = all[testRedisConfigPath]
-	assert.False(t, found, "path with no remaining instances must not appear in ListAll")
-}
-
-func TestRegistry_Delete_UnknownPathOrIndexIsNoop(t *testing.T) {
-	t.Parallel()
-
-	registry := NewInMemoryRegistry()
-	registry.Record(Key{Path: testRedisConfigPath, Index: "1", Generation: 0}, newTestEntry(true, "", ""))
-
-	assert.NotPanics(t, func() {
-		registry.Delete("/unknown.yaml", "1")
-		registry.Delete(testRedisConfigPath, "99")
-	})
-
-	_, found := registry.Get(testRedisConfigPath, "1")
-	assert.True(t, found, "unrelated deletes must not affect existing entries")
-}
-
 func TestRegistry_DeletePath(t *testing.T) {
 	t.Parallel()
 
@@ -267,7 +210,7 @@ func TestRegistry_ConcurrentAccess(t *testing.T) {
 
 			for iteration := range opsPerWorker {
 				index := strconv.Itoa(iteration%3 + 1)
-				registry.Record(Key{Path: path, Index: index, Generation: 0}, Entry{
+				registry.Record(Key{Path: path, Index: index, Generation: registry.Generation(path)}, Entry{
 					Healthy:            iteration%2 == 0,
 					Status:             "",
 					LastError:          "",
@@ -279,7 +222,7 @@ func TestRegistry_ConcurrentAccess(t *testing.T) {
 				registry.ListAll()
 
 				if iteration%10 == 0 {
-					registry.Delete(path, index)
+					registry.DeletePath(path)
 				}
 			}
 		}(worker)
