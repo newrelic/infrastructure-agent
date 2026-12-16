@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/newrelic/infrastructure-agent/internal/agent/cmdchannel/fflag"
@@ -415,6 +416,7 @@ func Test_buildFbExecutor(t *testing.T) {
 
 	ffRetriever := &feature_flags.FeatureFlagRetrieverMock{}
 	ffRetriever.ShouldNotGetFeatureFlag(fflag.FlagFluentBit19)
+	ffRetriever.ShouldNotGetFeatureFlag(fflag.FlagFluentBitYAML)
 
 	agentDir := "agentDir"
 	integrationsDir := "agentDir"
@@ -444,6 +446,109 @@ func Test_buildFbExecutor(t *testing.T) {
 	assert.Equal(t, fbIntCfg.getFbPath(), exec.(*executor.Executor).Command)        //nolint:forcetypeassert
 	assert.Equal(t, fluentBitNRLibPath.Name(), exec.(*executor.Executor).Args[3])   //nolint:forcetypeassert
 	assert.Equal(t, fluentBitParsersPath.Name(), exec.(*executor.Executor).Args[5]) //nolint:forcetypeassert
+	// the fake binary cannot report its version, so the classic format is kept
+	assert.True(t, strings.HasSuffix(exec.(*executor.Executor).Args[1], ".conf")) //nolint:forcetypeassert
+}
+
+func Test_buildFbExecutor_ConfigFormatFromVersion(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("fake fluent-bit binary is a shell script")
+	}
+
+	cases := []struct {
+		name           string
+		fbVersion      string
+		yamlFlag       bool
+		yamlFlagExists bool
+		expectedExt    string
+		expectedPrefix string
+		external       string
+		include        string
+		setting        string
+		wantErr        error
+	}{
+		{"5.1 keeps classic", "5.1.2", false, true, ".conf", "[INPUT]", "", "", "", nil},
+		{"5.1 flag not received keeps classic", "5.1.2", false, false, ".conf", "[INPUT]", "", "", "", nil},
+		{"5.0 flag disabled keeps classic", "5.0.0", false, true, ".conf", "[INPUT]", "", "", "", nil},
+		{"5.0 flag enabled gets yaml", "5.0.0", true, true, ".yaml", "pipeline:", "", "", "", nil},
+		{"5.1 flag enabled gets yaml", "5.1.2", true, true, ".yaml", "pipeline:", "", "", "", nil},
+		{"3.2 flag enabled gets yaml", "3.2.0", true, true, ".yaml", "pipeline:", "", "", "", nil},
+		{"3.1 flag enabled keeps classic", "3.1.9", true, true, ".conf", "[INPUT]", "", "", "", nil},
+		{"external classic", "5.0.0", true, true, ".conf", "[INPUT]", "/etc/fb/custom.conf",
+			"@INCLUDE /etc/fb/custom.conf", "", nil},
+		{"external yaml", "5.1.2", true, true, ".yaml", "pipeline:", "/etc/fb/custom.yaml",
+			"/etc/fb/custom.yaml", "", nil},
+		{"external yaml on old fluent bit fails", "3.1.9", true, true, "", "", "/etc/fb/custom.yaml", "", "",
+			errFbYAMLNotSupported},
+		// customer setting
+		{"setting yaml is ignored without the flag", "5.1.2", false, true, ".conf", "[INPUT]", "", "", "yaml", nil},
+		{"setting yaml is ignored when the flag was not received", "5.1.2", false, false, ".conf", "[INPUT]", "", "",
+			"yaml", nil},
+		{"external yaml is not honored without the flag", "5.1.2", false, true, ".conf", "[INPUT]",
+			"/etc/fb/custom.yaml", "@INCLUDE /etc/fb/custom.yaml", "", nil},
+		{"setting yaml on old fluent bit keeps classic", "3.1.9", true, true, ".conf", "[INPUT]", "", "", "yaml", nil},
+		{"setting conf beats the flag", "5.1.2", true, true, ".conf", "[INPUT]", "", "", "conf", nil},
+		{"setting yaml with external classic gives classic", "5.1.2", true, true, ".conf", "[INPUT]",
+			"/etc/fb/custom.conf", "@INCLUDE /etc/fb/custom.conf", "yaml", nil},
+		{"setting yaml with external yaml", "5.1.2", true, true, ".yaml", "pipeline:", "/etc/fb/custom.yaml",
+			"/etc/fb/custom.yaml", "yaml", nil},
+		{"setting conf with external classic", "5.1.2", true, true, ".conf", "[INPUT]", "/etc/fb/custom.conf",
+			"@INCLUDE /etc/fb/custom.conf", "conf", nil},
+		{"setting conf with external yaml fails", "5.1.2", true, true, "", "", "/etc/fb/custom.yaml", "", "conf",
+			errFbConfFormatVsYAMLExternal},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tmpDir := t.TempDir()
+			fbExe := filepath.Join(tmpDir, "fluent-bit")
+			script := "#!/bin/sh\necho 'Fluent Bit v" + tc.fbVersion + "'\n"
+			require.NoError(t, os.WriteFile(fbExe, []byte(script), 0o700)) //nolint:gosec
+			fbLib := filepath.Join(tmpDir, "out_newrelic.so")
+			require.NoError(t, os.WriteFile(fbLib, nil, 0o600))
+			fbParsers := filepath.Join(tmpDir, "parsers.conf")
+			require.NoError(t, os.WriteFile(fbParsers, nil, 0o600))
+
+			ffRetriever := &feature_flags.FeatureFlagRetrieverMock{}
+			ffRetriever.ShouldNotGetFeatureFlag(fflag.FlagFluentBit19)
+			ffRetriever.ShouldGetFeatureFlag(fflag.FlagFluentBitYAML, tc.yamlFlag, tc.yamlFlagExists)
+
+			fbIntCfg := NewFBSupervisorConfig(ffRetriever, "agentDir", "agentDir", "loggingBinDir",
+				fbExe, fbLib, fbParsers, false, filepath.Join(tmpDir, "fb")).WithConfigFormat(tc.setting)
+
+			loader := confLoaderForTest()
+			if tc.external != "" {
+				loggingDir := filepath.Join(tmpDir, "logging.d")
+				require.NoError(t, os.Mkdir(loggingDir, 0o700))
+				loggingConfig := "logs:\n  - name: app\n    file: /var/log/app.log\n" +
+					"  - name: external\n    fluentbit:\n      config_file: " + tc.external + "\n"
+				require.NoError(t, os.WriteFile(filepath.Join(loggingDir, "logging.yml"), []byte(loggingConfig), 0o600))
+				loader = logs.NewFolderLoader(config.LogForward{ConfigsDir: loggingDir},
+					func() entity.Identity { return entity.Identity{ID: 13} },
+					testhelpers.NewFakeHostnameResolver("full_hostname", "short_hostname", nil))
+			}
+
+			exec, err := buildFbExecutor(fbIntCfg, loader)()
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+
+				return
+			}
+			require.NoError(t, err)
+
+			cfgPath := exec.(*executor.Executor).Args[1] //nolint:forcetypeassert
+			assert.Equal(t, tc.expectedExt, filepath.Ext(cfgPath))
+			content, err := os.ReadFile(cfgPath)
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(strings.TrimSpace(string(content)), tc.expectedPrefix), string(content))
+			if tc.include != "" {
+				assert.Contains(t, string(content), tc.include)
+			}
+		})
+	}
 }
 
 func confLoaderForTest() *logs.CfgLoader {
