@@ -153,6 +153,7 @@ func (s *CloudDetectionSuite) TestParseGCPMeta(c *C) {
 	response := &http.Response{
 		StatusCode: 200,
 		Body: ioutil.NopCloser(bytes.NewBuffer([]byte(`{
+	"instance": {
 		"attributes": {},
 		"cpuPlatform": "Intel Haswell",
 		"description": "",
@@ -203,7 +204,13 @@ func (s *CloudDetectionSuite) TestParseGCPMeta(c *C) {
 			"driftToken": "0"
 		},
 		"zone": "projects/260890654058/zones/us-central1-c"
-	}`))),
+	},
+	"project": {
+		"attributes": {},
+		"numericProjectId": 260890654058,
+		"projectId": "beyond-181918"
+	}
+}`))),
 	}
 
 	metadata, err := parseGCPMetaResponse(response)
@@ -212,6 +219,7 @@ func (s *CloudDetectionSuite) TestParseGCPMeta(c *C) {
 	c.Assert(metadata.Id, Equals, "gcp-6331980990053453154")
 	c.Assert(metadata.MachineType, Equals, "f1-micro")
 	c.Assert(metadata.Zone, Equals, "us-central1-c")
+	c.Assert(metadata.ProjectID, Equals, "beyond-181918")
 }
 
 func (s *CloudDetectionSuite) TestParseGCPMeta404(c *C) {

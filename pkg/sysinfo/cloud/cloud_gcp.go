@@ -8,22 +8,21 @@ import (
 	"io/ioutil"
 	"net/http"
 	"path"
+	"strings"
 
 	"github.com/newrelic/infrastructure-agent/pkg/sysinfo"
 )
 
 const (
-	// gcpEndpoint is the URL used for requesting GCP metadata.
-	gcpEndpoint = "http://metadata.google.internal/computeMetadata/v1/instance/?recursive=true"
+	// gcpEndpoint is the URL used for requesting GCP metadata (instance and project).
+	gcpEndpoint = "http://metadata.google.internal/computeMetadata/v1/?recursive=true"
 )
 
 // GCPHarvester is used to fetch data from GCP API.
 type GCPHarvester struct {
 	timeout          *Timeout // Interval for re-fetching the data.
 	disableKeepAlive bool
-	instanceID       string // Cache the gcp instance ID.
-	hostType         string // Cache the gcp instance Type.
-	zone             string
+	metadata         *gcpMetadata // Cache of the last metadata response.
 }
 
 // NewGCPHarvester return a new GCPHarvester instance.
@@ -40,38 +39,42 @@ func (gcp *GCPHarvester) GetHarvester() (Harvester, error) {
 
 // GetInstanceID returns the gcp instance ID.
 func (gcp *GCPHarvester) GetInstanceID() (string, error) {
-	if gcp.instanceID == "" || gcp.timeout.HasExpired() {
-		gcpMetadata, err := GetGCPMetadata(gcp.disableKeepAlive)
-		if err != nil {
-			return "", err
-		}
-		gcp.instanceID = gcpMetadata.Id
+	metadata, err := gcp.getMetadata()
+	if err != nil {
+		return "", err
 	}
 
-	return gcp.instanceID, nil
+	return metadata.Id, nil
 }
 
 // GetHostType will return the cloud instance type.
 func (gcp *GCPHarvester) GetHostType() (string, error) {
-	if gcp.hostType == "" || gcp.timeout.HasExpired() {
-		gcpMetadata, err := GetGCPMetadata(gcp.disableKeepAlive)
-		if err != nil {
-			return "", err
-		}
-		gcp.hostType = gcpMetadata.MachineType
+	metadata, err := gcp.getMetadata()
+	if err != nil {
+		return "", err
 	}
 
-	return gcp.hostType, nil
+	return metadata.MachineType, nil
 }
 
-// GetAccountID returns the cloud account
+// GetAccountID returns the gcp project ID.
 func (gcp *GCPHarvester) GetAccountID() (string, error) {
-	return "", ErrMethodNotImplemented
+	metadata, err := gcp.getMetadata()
+	if err != nil {
+		return "", err
+	}
+
+	return metadata.ProjectID, nil
 }
 
-// GetZone returns the cloud instance zone
+// GetZone returns the cloud instance zone, e.g. us-central1-c.
 func (gcp *GCPHarvester) GetZone() (string, error) {
-	return "", ErrMethodNotImplemented
+	metadata, err := gcp.getMetadata()
+	if err != nil {
+		return "", err
+	}
+
+	return metadata.Zone, nil
 }
 
 // GetInstanceImageID returns the cloud instance image ID
@@ -144,17 +147,32 @@ func (gcp *GCPHarvester) GetDedicatedVMHostID() (string, error) {
 	return "", ErrMethodNotImplemented
 }
 
-// GetRegion will return the cloud instance region.
+// GetRegion will return the cloud instance region, derived from the zone (us-central1-c -> us-central1).
 func (gcp *GCPHarvester) GetRegion() (string, error) {
-	if gcp.zone == "" || gcp.timeout.HasExpired() {
-		gcpMetadata, err := GetGCPMetadata(gcp.disableKeepAlive)
-		if err != nil {
-			return "", err
-		}
-		gcp.zone = gcpMetadata.Zone
+	zone, err := gcp.GetZone()
+	if err != nil {
+		return "", err
 	}
 
-	return gcp.zone, nil
+	if i := strings.LastIndex(zone, "-"); i > 0 {
+		return zone[:i], nil
+	}
+
+	return zone, nil
+}
+
+// getMetadata returns the cached metadata, fetching it once per timeout interval for all getters.
+func (gcp *GCPHarvester) getMetadata() (*gcpMetadata, error) {
+	if gcp.metadata == nil || gcp.timeout.HasExpired() {
+		metadata, err := GetGCPMetadata(gcp.disableKeepAlive)
+		if err != nil {
+			return nil, err
+		}
+
+		gcp.metadata = metadata
+	}
+
+	return gcp.metadata, nil
 }
 
 // Captures the fields we care about from the GCP metadata API.
@@ -162,6 +180,7 @@ type gcpMetadata struct {
 	Zone        string
 	Id          string
 	MachineType string
+	ProjectID   string
 }
 
 // GetGCPMetadata is used to request metadata from GCP API.
@@ -199,9 +218,14 @@ func parseGCPMetaResponse(response *http.Response) (result *gcpMetadata, err err
 
 	// Intermediate representation of metadata before curating it
 	tmpRep := struct {
-		Zone        string      `json:"zone"`
-		Id          json.Number `json:"id,Number"`
-		MachineType string      `json:"machineType"`
+		Instance struct {
+			Zone        string      `json:"zone"`
+			ID          json.Number `json:"id"`
+			MachineType string      `json:"machineType"`
+		} `json:"instance"`
+		Project struct {
+			ProjectID string `json:"projectId"`
+		} `json:"project"`
 	}{}
 
 	if err = json.Unmarshal(responseBody, &tmpRep); err != nil {
@@ -210,9 +234,10 @@ func parseGCPMetaResponse(response *http.Response) (result *gcpMetadata, err err
 	}
 
 	result = &gcpMetadata{
-		Zone:        path.Base(tmpRep.Zone),
-		Id:          "gcp-" + string(tmpRep.Id),
-		MachineType: path.Base(tmpRep.MachineType),
+		Zone:        path.Base(tmpRep.Instance.Zone),
+		Id:          "gcp-" + string(tmpRep.Instance.ID),
+		MachineType: path.Base(tmpRep.Instance.MachineType),
+		ProjectID:   tmpRep.Project.ProjectID,
 	}
 
 	return
