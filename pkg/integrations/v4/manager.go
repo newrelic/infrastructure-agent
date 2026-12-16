@@ -105,8 +105,9 @@ type Manager struct {
 }
 
 // SetHealthRegistry enables integration health recording into registry: the runners write the records, and
-// the manager removes the records of a config file whose integrations it stops. It must be called before the
-// manager starts. It also applies to the groups NewManager has already loaded, and to the ones loaded later.
+// the manager removes the records of a config file whose integrations it stops. It must be called before Start:
+// the field isn't guarded by a lock. It also applies to the groups NewManager has already loaded, and to the
+// ones loaded later.
 func (mgr *Manager) SetHealthRegistry(registry *health.InMemoryRegistry) {
 	mgr.healthRegistry = registry
 

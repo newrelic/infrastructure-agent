@@ -5,6 +5,7 @@ package health
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -405,4 +406,57 @@ func TestRecorder_CancelledContextAndNil(t *testing.T) {
 
 	assert.Nil(t, NewRecorder(nil, key))
 	assert.Nil(t, NewRecorder(registry, Key{Path: "", Index: "", Generation: 0}))
+}
+
+func TestRecorder_ConcurrentAccess(t *testing.T) {
+	t.Parallel()
+
+	key := Key{Path: recPath, Index: recIndex, Generation: 0}
+	registry := NewInMemoryRegistry()
+	recorder := NewRecorder(registry, key)
+	recorder.BindContext(context.Background())
+
+	const (
+		workerCount  = 50
+		opsPerWorker = 100
+	)
+
+	var waitGroup sync.WaitGroup
+
+	for worker := range workerCount {
+		waitGroup.Go(func() {
+			for iteration := range opsPerWorker {
+				round := recorder.BeginRound()
+
+				switch (worker + iteration) % 5 {
+				case 0:
+					round.DataReceived()
+				case 1:
+					round.Failed("", "exit status 1")
+				case 2:
+					round.InvalidOutput("", "invalid character")
+				case 3:
+					round.NeverExecuted()
+				}
+
+				round.EndRound()
+				registry.Get(key.Path, key.Index)
+				registry.ListAll()
+			}
+		})
+	}
+
+	waitGroup.Wait()
+
+	healthyByStatus := map[string]bool{
+		StatusSuccess:       true,
+		StatusNeverExecuted: true,
+		StatusFailed:        false,
+		StatusEmptyData:     false,
+	}
+
+	entry := entryOf(t, registry, key)
+	wantHealthy, valid := healthyByStatus[entry.Status]
+	require.True(t, valid, "unexpected status %q", entry.Status)
+	assert.Equal(t, wantHealthy, entry.Healthy, "healthy flag must match status %q", entry.Status)
 }

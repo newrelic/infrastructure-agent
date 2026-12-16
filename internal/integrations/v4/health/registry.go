@@ -131,24 +131,6 @@ func (r *InMemoryRegistry) ListAll() map[string]map[string]Entry {
 	return out
 }
 
-// Delete removes the entry at index within path, and path itself once its
-// last instance is gone, so an empty path doesn't linger in ListAll.
-func (r *InMemoryRegistry) Delete(path, index string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	instances, found := r.data[path]
-	if !found {
-		return
-	}
-
-	delete(instances, index)
-
-	if len(instances) == 0 {
-		delete(r.data, path)
-	}
-}
-
 // DeletePath removes every entry of path and advances its generation, so the
 // instances loaded before can't write again. Used when path's config file is
 // deleted, and ahead of re-indexing its instances on a reload.

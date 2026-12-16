@@ -49,6 +49,8 @@ func describeTarget(discoveryType string, annotations map[string]string) string 
 		return ""
 	}
 
+	// Not gated on discoveryType: nri-discovery-kubernetes runs through the generic "command" discoverer, so the
+	// podName annotation is the only signal.
 	if pod := lookup(annotations, annotationPodName); pod != "" {
 		namespace := firstNonEmpty(annotations, annotationNamespaceName, annotationNamespace)
 

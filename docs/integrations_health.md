@@ -64,6 +64,19 @@ Errors are obfuscated before they are stored, and stderr is never stored.
   dropped, so they can't bring a record back.
 - Records live in memory only and are cleared when the agent restarts.
 
+## Known limitations
+
+- Config-protocol children share their parent's record, so with several children the last one to write wins. A
+  child with no agent protocol (for example a Prometheus exporter started by nri-ibmmq) is out of scope.
+- nri-flex reports healthy when a command or API call inside it fails: it exits 0 and reports the error as data
+  (plus `flexStatusSample`).
+- A Prometheus-based integration whose exporter can't connect shows `reporting empty data` with no `last_error`.
+- A long-running integration that keeps sending protocol payloads with no data (for example nri-jmx in long-running
+  mode that can't connect to JMX) shows `execution successful`. In default mode the same failure is
+  `execution failed`.
+- Editing or deleting a config file removes the records of every instance in it. They come back as each instance
+  runs again.
+
 ## Troubleshooting
 
 With `level: debug` under `log:` (see [log configuration](log_configuration.md)), look for:

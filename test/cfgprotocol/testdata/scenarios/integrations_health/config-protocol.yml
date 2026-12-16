@@ -1,0 +1,7 @@
+# Each instance sends a config request for one child, which reports under the instance's key:
+# instance 1's child reports data, instance 2's child exits with code 10 without reporting anything.
+integrations:
+  - name: nri-flex
+    cli_args: ["-path", "testdata/payloads/health/cfg-request-success.json", "-sleepTime", "0s"]
+  - name: nri-flex
+    cli_args: ["-path", "testdata/payloads/health/cfg-request-failure.json", "-sleepTime", "0s"]

@@ -37,7 +37,8 @@ type expectedHealth struct {
 
 /*
 Given the integrations health is enabled
-When nri-redis (protocol v3), nri-flex (v3) and nri-ibmmq (Prometheus based, v4) instances run
+When nri-redis (protocol v3), nri-flex (v3) and nri-ibmmq (Prometheus based, v4) instances run,
+And instances whose config-protocol requests start a child that reports data or fails
 Then the status API reports each instance's health as defined by the "Reporting OHI Health" CDD.
 */
 func (suite *CfgProtocolTestSuite) Test_IntegrationsHealthIsReportedOnStatusAPI() {
@@ -62,6 +63,11 @@ func (suite *CfgProtocolTestSuite) Test_IntegrationsHealthIsReportedOnStatusAPI(
 			"1": {healthy: true, status: health.StatusSuccess},
 			"2": {healthy: false, status: health.StatusFailed},
 			"3": {healthy: true, status: health.StatusNeverExecuted},
+		},
+		// config-protocol children report under their parent's key.
+		"config-protocol.yml": {
+			"1": {healthy: true, status: health.StatusSuccess},
+			"2": {healthy: false, status: health.StatusFailed, lastError: "exit status 10"},
 		},
 	}
 
