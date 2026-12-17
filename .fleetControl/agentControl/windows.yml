@@ -1,6 +1,6 @@
 namespace: newrelic
 name: com.newrelic.infrastructure
-version: 1.2.0
+version: 1.3.0
 platform: host
 operating_system: windows
 protocol_version: "1.0"
@@ -129,6 +129,8 @@ deployment:
         NRIA_DISABLE_PLUGIN_DEFAULT_DIR_SCAN: true
         # Config folders where integrations and logging configs parsed from local/remote values are stored and looked for.
         NRIA_PLUGIN_DIR: "${nr-sub:shared_filesystem_dir}\\infra-agent-ohi-configs"
+        # JMX-based OHIs look for nrjmx in /usr/bin/nrjmx by default, point them to the copy in the OHI binaries folder.
+        NR_JMX_TOOL: "${nr-sub:shared_filesystem_dir}\\infra-agent-ohi-binaries\\nrjmx"
         # Where several fb db are created on runtime, must be persisted location.
         NRIA_LOGGING_HOME_DIR: "${nr-sub:filesystem_agent_dir}\\newrelic-infra\\newrelic-integrations\\logging"
         # Path containing the logging configs that infra-agent reads (from top level path only), and uses as fluent bit configs
