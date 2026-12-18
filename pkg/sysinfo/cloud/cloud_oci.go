@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,10 +63,13 @@ type OCIHarvester struct {
 	// Phase 2 (OCI SDK + instance principal auth) state. apiOnce guards a single attempt to
 	// build the SDK clients per harvester lifetime - if instance principal auth fails once,
 	// every Phase 2 getter fails fast with the same cached error instead of retrying per call.
-	apiOnce         sync.Once
-	apiInitErr      error
-	computeClient   *core.ComputeClient
-	vnClient        *core.VirtualNetworkClient
+	apiOnce    sync.Once
+	apiInitErr error
+	// API calls are stored as funcs, not SDK client pointers: a client type reachable from an
+	// interface value makes the linker keep all of its several hundred methods.
+	getInstanceFn   func(context.Context, core.GetInstanceRequest) (core.GetInstanceResponse, error)
+	getVnicFn       func(context.Context, core.GetVnicRequest) (core.GetVnicResponse, error)
+	getSubnetFn     func(context.Context, core.GetSubnetRequest) (core.GetSubnetResponse, error)
 	instanceDetails *core.Instance
 	vnic            *core.Vnic
 	subnet          *core.Subnet

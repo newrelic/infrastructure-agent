@@ -117,8 +117,8 @@ func TestInitAPIClients_Success(t *testing.T) { //nolint:paralleltest
 
 	err := harvester.initAPIClients()
 	require.NoError(t, err)
-	assert.NotNil(t, harvester.computeClient)
-	assert.NotNil(t, harvester.vnClient)
+	assert.NotNil(t, harvester.getInstanceFn)
+	assert.NotNil(t, harvester.getVnicFn)
 }
 
 // TestPhase2Getters_AuthUnavailable - no t.Parallel(), see TestInitAPIClients_ProviderError.

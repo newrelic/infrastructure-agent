@@ -47,8 +47,9 @@ func (a *OCIHarvester) initAPIClients() error {
 			return
 		}
 
-		a.computeClient = &computeClient
-		a.vnClient = &vnClient
+		a.getInstanceFn = computeClient.GetInstance
+		a.getVnicFn = vnClient.GetVnic
+		a.getSubnetFn = vnClient.GetSubnet
 	})
 
 	return a.apiInitErr
@@ -73,7 +74,7 @@ func (a *OCIHarvester) getInstanceDetails() (*core.Instance, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultClientTimeout)
 	defer cancel()
 
-	response, err := a.computeClient.GetInstance(ctx, core.GetInstanceRequest{ //nolint:exhaustruct
+	response, err := a.getInstanceFn(ctx, core.GetInstanceRequest{ //nolint:exhaustruct
 		InstanceId: &instanceID,
 	})
 	if err != nil {
@@ -108,7 +109,7 @@ func (a *OCIHarvester) getPrimaryVnic() (*core.Vnic, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultClientTimeout)
 	defer cancel()
 
-	response, err := a.vnClient.GetVnic(ctx, core.GetVnicRequest{ //nolint:exhaustruct
+	response, err := a.getVnicFn(ctx, core.GetVnicRequest{ //nolint:exhaustruct
 		VnicId: &vnics[0].VnicID,
 	})
 	if err != nil {
@@ -138,7 +139,7 @@ func (a *OCIHarvester) getSubnet() (*core.Subnet, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultClientTimeout)
 	defer cancel()
 
-	response, err := a.vnClient.GetSubnet(ctx, core.GetSubnetRequest{ //nolint:exhaustruct
+	response, err := a.getSubnetFn(ctx, core.GetSubnetRequest{ //nolint:exhaustruct
 		SubnetId: vnic.SubnetId,
 	})
 	if err != nil {
