@@ -15,19 +15,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWatchFirstAvailable(t *testing.T) {
+// noneWatchable is the expected index when no candidate can be watched.
+const noneWatchable = -1
+
+func TestAddFirstWatchableFile(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name   string
 		create []int // indexes of the candidate files that exist
-		want   int   // index of the candidate expected to be watched, -1 when none can be
+		want   int   // index of the candidate expected to be watched, or noneWatchable
 	}{
 		{name: "first file exists", create: []int{0}, want: 0},
 		{name: "falls back to the second file", create: []int{1}, want: 1},
 		{name: "falls back to the third file (SLES 16 ndb)", create: []int{2}, want: 2},
 		{name: "prefers the earlier file when several exist", create: []int{1, 2}, want: 1},
-		{name: "none exists", create: nil, want: -1},
+		{name: "none exists", create: nil, want: noneWatchable},
 	}
 
 	for _, testCase := range cases {
@@ -49,9 +52,9 @@ func TestWatchFirstAvailable(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = watcher.Close() })
 
-			got, err := watchFirstAvailable(watcher, candidates)
+			got, err := addFirstWatchableFile(watcher, candidates)
 
-			if testCase.want == -1 {
+			if testCase.want == noneWatchable {
 				require.Error(t, err)
 				require.ErrorIs(t, err, fs.ErrNotExist)
 

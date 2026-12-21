@@ -134,18 +134,18 @@ func rpmDBTriggerFiles() []string {
 	}
 }
 
-// watchFirstAvailable adds the first path that the watcher accepts and returns it.
-// If none can be watched, the returned error holds the failure of every path tried.
-func watchFirstAvailable(watcher *fsnotify.Watcher, paths []string) (string, error) {
+// addFirstWatchableFile adds the first file that the watcher accepts and returns it.
+// If none can be watched, the returned error holds the failure of every file tried.
+func addFirstWatchableFile(watcher *fsnotify.Watcher, candidates []string) (string, error) {
 	var errs []error
 
-	for _, path := range paths {
-		err := watcher.Add(path)
+	for _, file := range candidates {
+		err := watcher.Add(file)
 		if err == nil {
-			return path, nil
+			return file, nil
 		}
 
-		errs = append(errs, fmt.Errorf("watching %s: %w", path, err))
+		errs = append(errs, fmt.Errorf("watching %s: %w", file, err))
 	}
 
 	return "", errors.Join(errs...)
@@ -167,7 +167,7 @@ func (p *rpmPlugin) Run() {
 	}
 
 	// Listening writes to a RPM database file used on packages modifications
-	watchedFile, err := watchFirstAvailable(watcher, rpmDBTriggerFiles())
+	watchedFile, err := addFirstWatchableFile(watcher, rpmDBTriggerFiles())
 	if err != nil {
 		rpmlog.WithError(err).Error("can't setup trigger file watcher for rpm")
 		p.Unregister()
@@ -175,7 +175,7 @@ func (p *rpmPlugin) Run() {
 		return
 	}
 
-	rpmlog.WithField("file", watchedFile).Debug("watching rpm database file.")
+	rpmlog.WithField("file", watchedFile).Debug("watching rpm database file")
 
 	counter := 1
 	ticker := time.NewTicker(1)
