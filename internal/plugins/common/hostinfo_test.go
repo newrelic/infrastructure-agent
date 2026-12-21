@@ -15,7 +15,11 @@ import (
 
 // errInstancePrincipalUnavailable is a stand-in for the real OCI SDK error returned when
 // instance principal authentication is unavailable, used to test Phase 2 graceful degradation.
-var errInstancePrincipalUnavailable = errors.New("instance principal unavailable")
+var (
+	errInstancePrincipalUnavailable = errors.New("instance principal unavailable")
+	errGCPProjectIDUnavailable      = errors.New("gcp project id unavailable")
+	errCloudEndpointUnreachable     = errors.New("cloud endpoint not reachable")
+)
 
 type fakeHarvester struct {
 	mock.Mock
@@ -185,7 +189,7 @@ func TestGetHostInfo(t *testing.T) {
 			assertions: func(data *HostInfoData, err error) {
 				assert.Equal(t, "", data.RegionAWS)
 				assert.Equal(t, "", data.RegionAzure)
-				assert.Equal(t, "", data.RegionGCP)
+				assert.Empty(t, data.ZoneGCP)
 				assert.Equal(t, "", data.RegionAlibaba)
 				assert.Equal(t, "", data.RegionOCI)
 				assert.Equal(t, "system", data.System)
@@ -204,7 +208,7 @@ func TestGetHostInfo(t *testing.T) {
 				assert.Equal(t, "ami-12345", data.AWSImageID)
 				assert.Equal(t, "x123", data.AWSAccountID)
 				assert.Equal(t, "", data.RegionAzure)
-				assert.Equal(t, "", data.RegionGCP)
+				assert.Empty(t, data.ZoneGCP)
 				assert.Equal(t, "", data.RegionAlibaba)
 				assert.Equal(t, "", data.RegionOCI)
 				assert.Equal(t, "system", data.System)
@@ -224,7 +228,7 @@ func TestGetHostInfo(t *testing.T) {
 			assertions: func(data *HostInfoData, err error) {
 				assert.Equal(t, "", data.RegionAWS)
 				assert.Equal(t, "northeurope", data.RegionAzure)
-				assert.Equal(t, "", data.RegionGCP)
+				assert.Empty(t, data.ZoneGCP)
 				assert.Equal(t, "", data.RegionAlibaba)
 				assert.Equal(t, "", data.RegionOCI)
 				assert.Equal(t, "1", data.AzureAvailabilityZone)
@@ -244,13 +248,32 @@ func TestGetHostInfo(t *testing.T) {
 				assert.Equal(t, "", data.RegionAWS)
 				assert.Equal(t, "", data.RegionAzure)
 				assert.Equal(t, "", data.RegionOCI)
-				assert.Equal(t, "us-east-1", data.RegionGCP)
+				assert.Equal(t, "us-central1-c", data.ZoneGCP)
+				assert.Equal(t, "us-central1", data.GCPRegion)
+				assert.Equal(t, "my-gcp-project", data.GCPProjectID)
 				assert.Equal(t, "", data.RegionAlibaba)
 				assert.NoError(t, err)
 			},
 			setMock: func(h *fakeHarvester) {
 				h.On("GetCloudType").Return(cloud.TypeGCP)
-				h.On("GetRegion").Return("us-east-1", nil)
+				h.On("GetRegion").Return("us-central1", nil)
+				h.On("GetAccountID").Return("my-gcp-project", nil)
+				h.On("GetZone").Return("us-central1-c", nil)
+			},
+		},
+		{
+			name: "cloud gcp project id error keeps zone and region",
+			assertions: func(data *HostInfoData, err error) {
+				assert.Equal(t, "us-central1-c", data.ZoneGCP)
+				assert.Equal(t, "us-central1", data.GCPRegion)
+				assert.Empty(t, data.GCPProjectID)
+				assert.NoError(t, err)
+			},
+			setMock: func(h *fakeHarvester) {
+				h.On("GetCloudType").Return(cloud.TypeGCP)
+				h.On("GetZone").Return("us-central1-c", nil)
+				h.On("GetRegion").Return("us-central1", nil)
+				h.On("GetAccountID").Return("", errGCPProjectIDUnavailable)
 			},
 		},
 		{
@@ -258,7 +281,7 @@ func TestGetHostInfo(t *testing.T) {
 			assertions: func(data *HostInfoData, err error) {
 				assert.Equal(t, "", data.RegionAWS)
 				assert.Equal(t, "", data.RegionAzure)
-				assert.Equal(t, "", data.RegionGCP)
+				assert.Empty(t, data.ZoneGCP)
 				assert.Equal(t, "", data.RegionOCI)
 				assert.Equal(t, "us-east-1", data.RegionAlibaba)
 				assert.NoError(t, err)
@@ -273,7 +296,7 @@ func TestGetHostInfo(t *testing.T) {
 			assertions: func(data *HostInfoData, err error) {
 				assert.Equal(t, "", data.RegionAWS)
 				assert.Equal(t, "", data.RegionAzure)
-				assert.Equal(t, "", data.RegionGCP)
+				assert.Empty(t, data.ZoneGCP)
 				assert.Equal(t, "", data.RegionAlibaba)
 				assert.Equal(t, "us-ashburn-1", data.RegionOCI)
 				assert.Equal(t, "ocid1.compartment.oc1", data.OCIAccountID)
@@ -334,7 +357,7 @@ func TestGetHostInfo(t *testing.T) {
 			assertions: func(data *HostInfoData, err error) {
 				assert.Equal(t, "", data.RegionAWS)
 				assert.Equal(t, "", data.RegionAzure)
-				assert.Equal(t, "", data.RegionGCP)
+				assert.Empty(t, data.ZoneGCP)
 				assert.Equal(t, "", data.RegionAlibaba)
 				assert.Equal(t, "", data.RegionOCI)
 				assert.Equal(t, "system", data.System)
@@ -344,7 +367,7 @@ func TestGetHostInfo(t *testing.T) {
 			},
 			setMock: func(h *fakeHarvester) {
 				h.On("GetCloudType").Return(cloud.TypeGCP)
-				h.On("GetRegion").Return("", errors.New("cloud endpoint not reachable"))
+				h.On("GetZone").Return("", errCloudEndpointUnreachable)
 			},
 		},
 	}
