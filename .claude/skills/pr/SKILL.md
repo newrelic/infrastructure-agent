@@ -17,7 +17,7 @@ The `gh pr create` / `gh pr ready` commands are blocked by a hook until `pr-chec
    .claude/scripts/pr-check.sh --full     # whole suite: use for config, agent loop, or cross-cutting changes
    .claude/scripts/pr-check.sh --windows  # also compile + lint for Windows (when you touched *_windows.go)
    ```
-   It tests on macOS (native) and Linux (golang container, needs Docker). Fix every FAIL, commit, re-run.
+   It tests natively on the host OS, plus Linux in a golang container on macOS hosts (needs Docker). Fix every FAIL, commit, re-run.
    - **Test failures are WARN for now** (known flaky tests are being fixed). Fix any your change caused. List the others in the PR body, noting whether they also fail on master. Never add `t.Skip` or loosen assertions to hide them.
    - **WARN lines**: explain Linux tests skipped (Docker not running) in the PR body. `CI tools` recommendations don't block; mention them to the user and suggest a separate `ci:` / `chore(deps):` PR (see /ci-tools). Don't bump CI in an unrelated PR.
 4. **Review**: run the `infra-reviewer` agent on the branch and fix its findings (commit, then re-run step 3). Code follows the `infra-go-style` skill.
