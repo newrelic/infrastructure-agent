@@ -82,7 +82,7 @@ jobs:
     outputs:
       previous_tag: ${{ steps.previous_tag_step.outputs.PREVIOUS_TAG }}
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
 
       - id: previous_tag_step
         run: ./.github/workflows/scripts/previous_version.sh ${{ inputs.TAG }} >> "$GITHUB_OUTPUT"

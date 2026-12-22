@@ -4,19 +4,17 @@ package logs
 
 import (
 	ctx2 "context"
-	"github.com/newrelic/infrastructure-agent/pkg/log"
-	"github.com/sirupsen/logrus"
 	"io/ioutil"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func Test_HotReload_CreateAndModifyFile(t *testing.T) {
-	log.SetLevel(logrus.DebugLevel) //remove when this test stops failing "randomly"
 	ctx, cancel := ctx2.WithCancel(ctx2.Background())
 	defer cancel()
 
@@ -42,18 +40,23 @@ func Test_HotReload_CreateAndModifyFile(t *testing.T) {
 	// THEN change discovered
 	requireChanges(t, changes)
 
-	// WHEN file CHANGED
-	fh, err := os.OpenFile(cfgFile, os.O_APPEND|os.O_WRONLY, os.ModeAppend)
+	drainChanges(changes)
 
-	require.NoError(t, err)
+	// WHEN file CHANGED, THEN change discovered.
+	// On macOS (kqueue) fsnotify sends CREATE before it watches the new file, so a write
+	// right after CREATE can be missed: write again until one is seen.
+	require.Eventually(t, func() bool {
+		assert.NoError(t, fileAppend(cfgFile, "test2"))
 
-	_, err = fh.WriteString("test2")
-	fh.Close()
+		select {
+		case <-changes:
+			return true
+		case <-time.After(100 * time.Millisecond):
+			return false
+		}
+	}, 5*time.Second, 10*time.Millisecond, "Timeout exceeded while waiting receiving a change signal")
 
-	require.NoError(t, err)
-
-	// THEN change discovered
-	requireChanges(t, changes)
+	drainChanges(changes)
 
 	// WHEN file REMOVED
 	err = os.Remove(filepath.Join(tempDir, "test_agent.yaml"))
@@ -71,6 +74,17 @@ func fileAppend(filePath, content string) error {
 	defer func() { _ = fh.Close() }()
 	_, err = fh.WriteString(content)
 	return err
+}
+
+// drainChanges discards queued signals, so the next step only sees its own.
+func drainChanges(changes chan struct{}) {
+	for {
+		select {
+		case <-changes:
+		default:
+			return
+		}
+	}
 }
 
 func requireChanges(t *testing.T, changes chan struct{}) {

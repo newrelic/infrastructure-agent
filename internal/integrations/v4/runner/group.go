@@ -4,11 +4,12 @@ package runner
 
 import (
 	"context"
-	"github.com/newrelic/infrastructure-agent/pkg/entity/host"
 	"sync"
 
+	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/health"
 	"github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration"
 	"github.com/newrelic/infrastructure-agent/pkg/databind/pkg/databind"
+	"github.com/newrelic/infrastructure-agent/pkg/entity/host"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/cmdrequest"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/configrequest"
 	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/emitter"
@@ -32,6 +33,26 @@ type Group struct {
 	configHandle         configrequest.HandleFn
 	terminateDefinitionQ chan string
 	idLookup             host.IDLookup
+	healthRegistry       *health.InMemoryRegistry // optional: nil disables health recording
+}
+
+// SetHealthRegistry enables health recording into registry for every integration of the group. It stamps the
+// current registry generation of each config file into the health keys, so that once a delete or a reload of
+// the file advances it, the writes of these integrations, and of the config-protocol children that inherit
+// their keys, are dropped. It must be called before Run (the group's start): the registry field and the keys
+// aren't guarded by a lock.
+func (g *Group) SetHealthRegistry(registry *health.InMemoryRegistry) {
+	g.healthRegistry = registry
+
+	if registry == nil {
+		return
+	}
+
+	for _, definition := range g.integrations {
+		if key := definition.HealthKey; key != nil {
+			key.Generation = registry.Generation(key.Path)
+		}
+	}
 }
 
 type runnerErrorHandler func(ctx context.Context, errs <-chan error)
@@ -65,7 +86,11 @@ func NewGroup(
 // provided context
 func (g *Group) Run(ctx context.Context) (hasStartedAnyOHI bool) {
 	for _, integr := range g.integrations {
-		go NewRunner(integr, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle, g.terminateDefinitionQ, g.idLookup).Run(ctx, nil, nil)
+		r := NewRunner(
+			integr, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle,
+			g.terminateDefinitionQ, g.idLookup, WithHealthRegistry(g.healthRegistry),
+		)
+		go r.Run(ctx, nil, nil)
 		hasStartedAnyOHI = true
 	}
 
@@ -80,7 +105,10 @@ func (g *Group) RunOnce(ctx context.Context) {
 		integrationDef.Interval = 0
 		wg.Add(1)
 		go func(definition integration.Definition) {
-			r := NewRunner(definition, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle, g.terminateDefinitionQ, g.idLookup)
+			r := NewRunner(
+				definition, g.emitter, g.dSources, g.handleErrorsProvide, g.cmdReqHandle, g.configHandle,
+				g.terminateDefinitionQ, g.idLookup, WithHealthRegistry(g.healthRegistry),
+			)
 			r.Run(ctx, nil, nil)
 			wg.Done()
 		}(integrationDef)

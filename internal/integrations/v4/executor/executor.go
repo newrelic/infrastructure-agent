@@ -71,6 +71,17 @@ func (r *Executor) Execute(ctx context.Context, pidChan, exitCodeCh chan<- int) 
 			return
 		}
 
+		err = startProcess(cmd)
+		if err != nil {
+			out.Errors <- err
+
+			if exitCodeCh != nil {
+				exitCodeCh <- unknownErrExitCode
+			}
+
+			return
+		}
+
 		// allows closing OutputSend only after the task is finished and all the data is read
 		allOutputForwarded := sync.WaitGroup{}
 		allOutputForwarded.Add(2)
@@ -91,10 +102,6 @@ func (r *Executor) Execute(ctx context.Context, pidChan, exitCodeCh chan<- int) 
 			allOutputForwarded.Wait()
 			close(closedPipes)
 		}()
-
-		if err = startProcess(cmd); err != nil {
-			out.Errors <- err
-		}
 
 		if pidChan != nil {
 			pidChan <- cmd.Process.Pid

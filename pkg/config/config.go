@@ -1027,6 +1027,12 @@ type Config struct {
 	// Public: Yes
 	StatusServerPort int `yaml:"status_server_port" envconfig:"status_server_port"`
 
+	// IntegrationsHealthEnabled keeps track of the health of every configured integration instance, and exposes it
+	// through the status server (status_server_enabled must be enabled too) at /v1/status/health/integrations.
+	// Default: False
+	// Public: Yes
+	IntegrationsHealthEnabled bool `envconfig:"integrations_health_enabled" yaml:"integrations_health_enabled"`
+
 	// StatusEndpoints Status endpoints to check reachability.
 	// Default: IdentityURL, CommandChannelURL, MetricsIngestURL, InventoryIngestURL
 	// Public: Yes

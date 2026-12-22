@@ -54,12 +54,12 @@ jobs:
         goarch: [ amd64 ]
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           path: ${{ env.REPO_WORKDIR }}
 
       - name: Install Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v7
         with:
           go-version-file: '${{ env.REPO_WORKDIR }}/go.mod'
           check-latest: true
@@ -195,7 +195,7 @@ jobs:
     outputs:
       previous_tag: ${{ steps.previous_tag_step.outputs.PREVIOUS_TAG }}
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
 
       - id: previous_tag_step
         run: ./.github/workflows/scripts/previous_version.sh ${{ github.event.release.tag_name }} >> "$GITHUB_OUTPUT"

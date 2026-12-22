@@ -4,16 +4,32 @@ package testhelp
 
 import (
 	"fmt"
-	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/config"
+	"os"
 	"os/exec"
 	"path"
 	"runtime"
 	"strings"
+	"sync"
+
+	"github.com/newrelic/infrastructure-agent/pkg/integrations/v4/config"
 )
 
+// warmedUp holds a *sync.Once per Script, so each fixture is compiled once per test process.
+var warmedUp sync.Map //nolint:gochecknoglobals // per-process cache shared by every GoRun call
+
 // GoRun returns the command path to run a Go file as if it were a command.
-// It expects to find the "go" executable in the path
+// It expects to find the "go" executable in the path.
+// It compiles the file once first, so the build cache is warm when the integration runs: a cold
+// `go run` of a fixture can take over a minute on a loaded CI runner, past the tests' receive timeouts.
 func GoRun(gofile Script, args ...string) config.ShlexOpt {
+	value, _ := warmedUp.LoadOrStore(gofile, &sync.Once{})
+	if once, ok := value.(*sync.Once); ok {
+		once.Do(func() {
+			// A failed build is left for `go run` to report when the integration runs.
+			_ = GoBuild(gofile, os.DevNull)
+		})
+	}
+
 	return append(config.ShlexOpt{GoCommand(), "run", string(gofile)}, args...)
 }
 
