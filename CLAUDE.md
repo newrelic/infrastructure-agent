@@ -58,8 +58,8 @@ Limits: 120 char line length, 100 line function length.
 
 ```bash
 .claude/scripts/pr-check.sh           # required: gofmt, license headers, deps/notices, compile + golangci-lint
-                                      # for macOS and Linux on the whole branch, affected-package tests on
-                                      # macOS (native) and Linux (golang container via Docker)
+                                      # for macOS and Linux on the whole branch, affected-package tests native
+                                      # on the host OS, plus Linux in a golang container (Docker) on macOS hosts
 .claude/scripts/pr-check.sh --full    # same, with the whole test suite
 .claude/scripts/pr-check.sh --windows # also compile + lint for Windows
 ```

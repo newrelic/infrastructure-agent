@@ -6,9 +6,11 @@
 # license-notice.yml), scoped to what this branch changes. On success it records
 # HEAD so the pre-tool-use hook lets `gh pr create` / `gh pr ready` through.
 #
-# Local targets are macOS and Linux: tests run natively on macOS and in a golang
-# container for Linux. Windows is opt-in (compile + lint only, e.g. for users with
-# a Windows VM); CI always covers it.
+# Local targets are macOS and Linux: tests run natively on the host OS and, on a
+# macOS host, also in a golang container for Linux. On a Linux host, macOS tests
+# are left to CI. Windows is an opt-in compile + lint target (e.g. for users with
+# a Windows VM); CI always covers it. On a host other than macOS or Linux (e.g. a
+# Windows runner), unit tests are skipped.
 #
 # usage: .claude/scripts/pr-check.sh [--base <ref>] [--full] [--windows]
 #   --base <ref>  compare against <ref> (default: origin/master, else master)
@@ -167,7 +169,7 @@ else
   done
 fi
 
-# 7. Unit tests on macOS (native) and Linux (container), same flags as `make test-only`.
+# 7. Unit tests on the host OS (native), plus Linux (container) on macOS, same flags as `make test-only`.
 TEST_FLAGS=(-tags=slow -race -count=1 -timeout=30m
   -ldflags '-X github.com/newrelic/infrastructure-agent/internal/integrations/v4/integration.minimumIntegrationIntervalOverride=2s')
 
@@ -202,33 +204,59 @@ MODE=affected
 [ "$FULL" = 1 ] && MODE=full
 FLAKY_HINT=0
 
-section "unit tests: darwin (native)"
-PKGS="$(affected_pkgs darwin)"
-if [ -z "$PKGS" ]; then
-  record SKIP "tests darwin" "no affected packages"
+# GOHOSTOS, not GOOS: an exported GOOS is a cross-compile target, not the machine running the tests.
+HOST_OS="$(go env GOHOSTOS)"
+HOST_ARCH="$(go env GOHOSTARCH)"
+# TODO: hosts other than linux/darwin (e.g. Windows automation runners) aren't handled:
+# Linux tests run only natively on linux or via Docker on darwin.
+section "unit tests: $HOST_OS (native)"
+if [ "$HOST_OS" != linux ] && [ "$HOST_OS" != darwin ]; then
+  record SKIP "tests $HOST_OS" "host $HOST_OS: compile + lint only"
+elif [ "$HOST_OS" = linux ] && [ "$(GOOS="$HOST_OS" GOARCH="$HOST_ARCH" go env CGO_ENABLED)" != 1 ]; then
+  # -race needs cgo, and Go turns cgo off when it finds no C compiler: every package would fail
+  # to build, which would read like flaky tests.
+  record WARN "tests linux" "-race needs cgo (install gcc): Linux tests not run; say so in the PR"
 else
-  echo "Testing ($MODE): $PKGS"
-  # shellcheck disable=SC2086
-  go test "${TEST_FLAGS[@]}" $PKGS >"$LOGDIR/test-darwin.log" 2>&1
-  test_result "tests darwin ($MODE)" $? "$LOGDIR/test-darwin.log"
+  PKGS="$(affected_pkgs "$HOST_OS")"
+  if [ -z "$PKGS" ]; then
+    record SKIP "tests $HOST_OS" "no affected packages"
+  else
+    echo "Testing ($MODE): $PKGS"
+    # Pin the host target so an inherited GOOS/GOARCH doesn't build test binaries this host can't run.
+    # shellcheck disable=SC2086
+    GOOS="$HOST_OS" GOARCH="$HOST_ARCH" go test "${TEST_FLAGS[@]}" $PKGS >"$LOGDIR/test-$HOST_OS.log" 2>&1
+    test_result "tests $HOST_OS ($MODE)" $? "$LOGDIR/test-$HOST_OS.log"
+  fi
 fi
 
-section "unit tests: linux (golang container)"
-GO_VERSION="$(sed -n 's/^go \([0-9.]*\)$/\1/p' go.mod)"
-PKGS="$(affected_pkgs linux)"
-if [ -z "$PKGS" ]; then
-  record SKIP "tests linux" "no affected packages"
-elif ! docker info >/dev/null 2>&1; then
-  record WARN "tests linux" "Docker not running: Linux tests skipped; say so in the PR"
+if [ "$HOST_OS" = linux ]; then
+  # The native run already covers Linux. macOS tests can't run here.
+  # TODO: macOS test runs for Linux hosts (e.g. the factory runner); until then CI covers them.
+  if [ -n "$(affected_pkgs darwin)" ]; then
+    record SKIP "tests darwin" "host linux: macOS tests run in CI only; say so in the PR"
+  else
+    record SKIP "tests darwin" "no affected packages"
+  fi
+elif [ "$HOST_OS" = darwin ]; then
+  section "unit tests: linux (golang container)"
+  GO_VERSION="$(sed -n 's/^go \([0-9.]*\)$/\1/p' go.mod)"
+  PKGS="$(affected_pkgs linux)"
+  if [ -z "$PKGS" ]; then
+    record SKIP "tests linux" "no affected packages"
+  elif ! docker info >/dev/null 2>&1; then
+    record WARN "tests linux" "Docker not running: Linux tests skipped; say so in the PR"
+  else
+    echo "Testing ($MODE) in golang:$GO_VERSION: $PKGS"
+    # Native-arch image: the race detector is unreliable under amd64 emulation on Apple silicon.
+    # shellcheck disable=SC2086
+    docker run --rm -v "$PWD":/src -w /src \
+        -v infra-agent-claude-gocache:/root/.cache/go-build -v infra-agent-claude-gomod:/go/pkg/mod \
+        -e GOFLAGS=-buildvcs=false \
+        "golang:$GO_VERSION" go test "${TEST_FLAGS[@]}" $PKGS >"$LOGDIR/test-linux.log" 2>&1
+    test_result "tests linux ($MODE)" $? "$LOGDIR/test-linux.log"
+  fi
 else
-  echo "Testing ($MODE) in golang:$GO_VERSION: $PKGS"
-  # Native-arch image: the race detector is unreliable under amd64 emulation on Apple silicon.
-  # shellcheck disable=SC2086
-  docker run --rm -v "$PWD":/src -w /src \
-      -v infra-agent-claude-gocache:/root/.cache/go-build -v infra-agent-claude-gomod:/go/pkg/mod \
-      -e GOFLAGS=-buildvcs=false \
-      "golang:$GO_VERSION" go test "${TEST_FLAGS[@]}" $PKGS >"$LOGDIR/test-linux.log" 2>&1
-  test_result "tests linux ($MODE)" $? "$LOGDIR/test-linux.log"
+  record WARN "tests linux" "host $HOST_OS: Linux tests not run"
 fi
 
 if [ "$FLAKY_HINT" = 1 ]; then
@@ -252,6 +280,7 @@ else
 fi
 
 printf '\n==> summary\n%s' "$RESULTS"
+[ "$HOST_OS" = darwin ] || printf 'Not covered locally on this %s host: macOS tests.\n' "$HOST_OS"
 echo "Not covered locally: Windows tests (compile/lint only with --windows), harvest tests (root),"
 echo "proxy tests, container builds, CodeQL/security scans. CI runs them after push."
 
