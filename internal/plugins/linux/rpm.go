@@ -128,9 +128,9 @@ func (p *rpmPlugin) parsePackageInfo(output string) (packages types.PluginInvent
 // in order of preference. Which one exists depends on the rpm version and backend.
 func rpmDBTriggerFiles() []string {
 	return []string{
-		"/var/lib/rpm/Installtid",   // rpm <= 4.16
-		"/var/lib/rpm/rpmdb.sqlite", // rpm > 4.16 does not contain Installtid
-		"/var/lib/rpm/Packages.db",  // rpm 4.20 on SLES 16.0 uses the ndb backend
+		"/var/lib/rpm/Installtid",   // bdb backend, e.g. rpm 4.11 on Amazon Linux 2
+		"/var/lib/rpm/rpmdb.sqlite", // sqlite backend, has no Installtid, e.g. rpm 4.16 on Rocky 9
+		"/var/lib/rpm/Packages.db",  // ndb backend, e.g. rpm 4.20 on SLES 16.0
 	}
 }
 
