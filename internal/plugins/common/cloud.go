@@ -69,9 +69,7 @@ type AzureCloudData struct {
 }
 
 type GoogleCloudData struct {
-	ZoneGCP      string `json:"zone,omitempty"` // e.g. us-central1-c
-	GCPRegion    string `json:"gcp_region,omitempty"`
-	GCPProjectID string `json:"gcp_project_id,omitempty"`
+	RegionGCP string `json:"zone,omitempty"`
 }
 
 type AlibabaCloudData struct {
@@ -155,33 +153,6 @@ func getAzureCloudData(cloudHarvester cloud.Harvester) (azureData AzureCloudData
 	}
 
 	return
-}
-
-// getGCPCloudData gathers the exported information for the Google Cloud. The project ID is optional:
-// if it can't be read, zone and region are still returned so GCP host info is never worse than before.
-func getGCPCloudData(cloudHarvester cloud.Harvester) (GoogleCloudData, error) {
-	var gcpData GoogleCloudData
-
-	var err error
-
-	gcpData.ZoneGCP, err = cloudHarvester.GetZone()
-	if err != nil {
-		return gcpData, fmt.Errorf("%s: %w", ErrCloudZoneRetrievalFailed.Error(), err)
-	}
-
-	gcpData.GCPRegion, err = cloudHarvester.GetRegion()
-	if err != nil {
-		return gcpData, fmt.Errorf("%s: %w", ErrCloudRegionRetrievalFailed.Error(), err)
-	}
-
-	projectID, err := cloudHarvester.GetAccountID()
-	if err != nil {
-		clog.WithError(err).Debug("GCP project ID unavailable; leaving gcp_project_id empty")
-	}
-
-	gcpData.GCPProjectID = projectID
-
-	return gcpData, nil
 }
 
 // filterExcludedTags returns a copy of tags with any key matching an exclude pattern removed.
@@ -352,7 +323,7 @@ func getCloudData(cloudHarvester cloud.Harvester, ociTagsExclude []string) (Clou
 	case cloud.TypeAzure:
 		cloudData.AzureCloudData, err = getAzureCloudData(cloudHarvester)
 	case cloud.TypeGCP:
-		cloudData.GoogleCloudData, err = getGCPCloudData(cloudHarvester)
+		cloudData.RegionGCP, err = cloudHarvester.GetRegion()
 	case cloud.TypeAlibaba:
 		cloudData.RegionAlibaba, err = cloudHarvester.GetRegion()
 	case cloud.TypeOCI:
