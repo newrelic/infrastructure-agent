@@ -9,6 +9,7 @@ package linux
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"github.com/fsnotify/fsnotify"
 	"github.com/newrelic/infrastructure-agent/internal/agent/types"
@@ -123,6 +124,33 @@ func (p *rpmPlugin) parsePackageInfo(output string) (packages types.PluginInvent
 	return
 }
 
+// rpmDBTriggerFiles returns the rpm database files whose writes signal a package change,
+// in order of preference. Which one exists depends on the rpm version and backend.
+func rpmDBTriggerFiles() []string {
+	return []string{
+		"/var/lib/rpm/Installtid",   // bdb backend, e.g. rpm 4.11 on Amazon Linux 2
+		"/var/lib/rpm/rpmdb.sqlite", // sqlite backend, has no Installtid, e.g. rpm 4.16 on Rocky 9
+		"/var/lib/rpm/Packages.db",  // ndb backend, e.g. rpm 4.20 on SLES 16.0
+	}
+}
+
+// addFirstWatchableFile adds the first file that the watcher accepts and returns it.
+// If none can be watched, the returned error holds the failure of every file tried.
+func addFirstWatchableFile(watcher *fsnotify.Watcher, candidates []string) (string, error) {
+	var errs []error
+
+	for _, file := range candidates {
+		err := watcher.Add(file)
+		if err == nil {
+			return file, nil
+		}
+
+		errs = append(errs, fmt.Errorf("watching %s: %w", file, err))
+	}
+
+	return "", errors.Join(errs...)
+}
+
 // Run is the main processing loop that drives the logic for the plugin
 func (p *rpmPlugin) Run() {
 	if p.frequency <= config.FREQ_DISABLE_SAMPLING {
@@ -139,21 +167,15 @@ func (p *rpmPlugin) Run() {
 	}
 
 	// Listening writes to a RPM database file used on packages modifications
-	err = watcher.Add("/var/lib/rpm/Installtid")
+	watchedFile, err := addFirstWatchableFile(watcher, rpmDBTriggerFiles())
 	if err != nil {
-		// New versions of rpm (> 4.16) do not contain Installtid database file
-		err = watcher.Add("/var/lib/rpm/rpmdb.sqlite")
-		if err != nil {
-			// rpm 4.20 on SLES 16.0 uses the ndb backend, whose database file is Packages.db
-			err = watcher.Add("/var/lib/rpm/Packages.db")
-			if err != nil {
-				rpmlog.WithError(err).Error("can't setup trigger file watcher for rpm")
-				p.Unregister()
+		rpmlog.WithError(err).Error("can't setup trigger file watcher for rpm")
+		p.Unregister()
 
-				return
-			}
-		}
+		return
 	}
+
+	rpmlog.WithField("file", watchedFile).Debug("watching rpm database file")
 
 	counter := 1
 	ticker := time.NewTicker(1)
