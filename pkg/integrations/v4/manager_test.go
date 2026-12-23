@@ -574,6 +574,55 @@ func TestManager_HotReload_ModifyLinkFile(t *testing.T) {
 	require.Equal(t, "modifiedValue", metric["value"])
 }
 
+// mimics how a kubelet updates a ConfigMap volume: the YAML file is a symlink through ..data, and an update writes a
+// new timestamped dir and renames a ..data_tmp symlink over ..data, so the YAML path itself never gets a write.
+//
+//nolint:paralleltest // shares the package-level definition queues with the other manager tests
+func TestManager_HotReload_ConfigMapUpdate(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("ConfigMap volumes are Linux only, and kqueue reports a rename over an existing name differently")
+	}
+
+	dir := t.TempDir()
+	writeVersion := func(name, content string) {
+		require.NoError(t, os.Mkdir(filepath.Join(dir, name), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name, "integration.yaml"), []byte(content), 0o600))
+	}
+	// GIVEN an integration in a ConfigMap volume layout
+	writeVersion("..2026_12_23_00_00_00.1", v4AppendableConfig)
+	require.NoError(t, os.Symlink("..2026_12_23_00_00_00.1", filepath.Join(dir, "..data")))
+	require.NoError(t, os.Symlink(filepath.Join("..data", "integration.yaml"), filepath.Join(dir, "integration.yaml")))
+
+	emitter := &testemit.RecordEmitter{}
+	//nolint:exhaustruct,exhaustruct_v5
+	cfg := ManagerConfig{ConfigPaths: []string{dir}, PassthroughEnvironment: passthroughEnv}
+	mgr := NewManager(cfg, config.NewPathLoader(), emitter, integration.ErrLookup, definitionQ, configEntryQ,
+		track.NewTracker(nil), host.IDLookup{})
+
+	go mgr.Start(t.Context())
+
+	// THAT is correctly running
+	metric := expectOneMetric(t, emitter, "hotreload-test")
+	require.Equal(t, "first", metric["value"])
+	metric = expectOneMetric(t, emitter, "hotreload-test")
+	require.Equal(t, "unset", metric["value"])
+
+	// WHEN the kubelet swaps in a new version of the ConfigMap
+	writeVersion("..2026_12_23_00_01_00.2", v4AppendableConfig+"      - modifiedValue\n")
+	require.NoError(t, os.Symlink("..2026_12_23_00_01_00.2", filepath.Join(dir, "..data_tmp")))
+	require.NoError(t, os.Rename(filepath.Join(dir, "..data_tmp"), filepath.Join(dir, "..data")))
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "..2026_12_23_00_00_00.1")))
+
+	// THEN the integration is restarted with the new configuration
+	testhelpers.Eventually(t, 5*time.Second, func(t require.TestingT) {
+		// local: Eventually can return on timeout while this attempt still runs
+		m := expectOneMetric(t, emitter, "hotreload-test")
+		require.Equal(t, "first", m["value"])
+	})
+	metric = expectOneMetric(t, emitter, "hotreload-test")
+	require.Equal(t, "modifiedValue", metric["value"])
+}
+
 func TestManager_HotReload_Delete(t *testing.T) {
 	skipIfWindows(t)
 	// GIVEN a set of integrations
