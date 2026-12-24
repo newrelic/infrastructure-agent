@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -124,4 +125,28 @@ func Test_ParseLogConfigRule_EnvVar(t *testing.T) {
 		},
 	}
 	assert.EqualValues(t, expected, cfg.Log)
+}
+
+// A config that only has license_key must get the Windows default log
+// rotation (100 MiB, 5 files, compressed), as the v1.36.0 release notes say.
+func TestDefaultLogRotationWithOnlyLicenseKey(t *testing.T) {
+	t.Parallel()
+
+	tmp, err := os.CreateTemp(t.TempDir(), "default_rotation_test")
+	require.NoError(t, err)
+
+	defer os.Remove(tmp.Name())
+
+	_, err = tmp.WriteString("license_key: abc123\n")
+	require.NoError(t, err)
+	require.NoError(t, tmp.Close())
+
+	cfg, err := LoadConfig(tmp.Name())
+	require.NoError(t, err)
+
+	require.NotNil(t, cfg.Log.Rotate.MaxSizeMb)
+	assert.Equal(t, 100, *cfg.Log.Rotate.MaxSizeMb)
+	assert.Equal(t, 5, cfg.Log.Rotate.MaxFiles)
+	assert.True(t, cfg.Log.Rotate.CompressionEnabled)
+	assert.True(t, cfg.Log.Rotate.IsEnabled())
 }
