@@ -453,6 +453,14 @@ func (mgr *Manager) handleFileEvent(ctx context.Context, event *fsnotify.Event) 
 		elog.Debug("File event name is empty. Ignoring.")
 		return
 	}
+
+	if filepath.Base(event.Name) == configMapDataLink {
+		elog.Debug("Kubernetes ConfigMap volume updated. Reloading its integration files.")
+		mgr.reloadDir(ctx, filepath.Dir(event.Name))
+
+		return
+	}
+
 	if err := fs.ValidateYAMLFile(event.Name, isDelete); err != nil {
 		illog.WithField("file", event.Name).WithError(err).
 			Debug("Not an existing YAML file. Ignoring.")
@@ -482,6 +490,29 @@ func (mgr *Manager) handleFileEvent(ctx context.Context, event *fsnotify.Event) 
 	}
 	// creating new configuration and starting the new runner.Group instances
 	mgr.runIntegrationFromPath(ctx, event.Name, isCreate, &elog, nil)
+}
+
+// configMapDataLink is the symlink a kubelet ConfigMap volume swaps on every update. The files in the volume are
+// symlinks through it, so their own paths get no write event when their content changes.
+const configMapDataLink = "..data"
+
+// reloadDir handles a write event for every entry in dir; the event handler skips anything that isn't a YAML file.
+func (mgr *Manager) reloadDir(ctx context.Context, dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		illog.WithField("dir", dir).WithError(err).Warn("can't read integrations folder to reload it")
+
+		return
+	}
+
+	for _, entry := range entries {
+		// the kubelet's own entries (..data, the timestamped dirs); ..data would recurse back here
+		if strings.HasPrefix(entry.Name(), "..") {
+			continue
+		}
+
+		mgr.handleFileEvent(ctx, &fsnotify.Event{Name: filepath.Join(dir, entry.Name()), Op: fsnotify.Write})
+	}
 }
 
 func (mgr *Manager) runIntegrationFromPath(ctx context.Context, cfgPath string, isCreate bool, elog *log.Entry, cmdFF *runner.CmdFF) {
