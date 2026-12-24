@@ -92,7 +92,7 @@ Foreach ($pkg in $goMains)
     Write-Output "creating $fileName"
 
     $exe = "$workspace\target\bin\windows_$arch\$fileName.exe"
-    go build -ldflags "-X 'main.buildVersion=$version' -X 'main.gitCommit=$commit' -X 'main.buildDate=$date'" -o $exe $pkg
+    go build -tags grpcnotrace -ldflags "-s -w -X 'main.buildVersion=$version' -X 'main.gitCommit=$commit' -X 'main.buildDate=$date'" -o $exe $pkg
     if (-Not $skipSigning) {
         SignExecutable -executable "$exe" -certThumbprint "$certThumbprint"
     }
@@ -107,7 +107,7 @@ Foreach ($pkg in $goMainsBuildInFolder)
 
     cd "$pkg"
     go mod download
-    go build -ldflags "-X 'main.buildVersion=$version' -X 'main.gitCommit=$commit' -X 'main.buildDate=$date'" -o $exe
+    go build -ldflags "-s -w -X 'main.buildVersion=$version' -X 'main.gitCommit=$commit' -X 'main.buildDate=$date'" -o $exe
     if (-Not $skipSigning) {
         SignExecutable -executable "$exe" -certThumbprint "$certThumbprint"
     }
