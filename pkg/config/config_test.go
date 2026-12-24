@@ -1179,10 +1179,10 @@ func TestLoadLogConfig_Populate(t *testing.T) {
 		c                 Config
 		expectedLogConfig LogConfig
 	}{
-		{"Verbose disabled (info level) and custom log file", Config{Verbose: 0, LogFile: "agent.log"}, LogConfig{Level: LogLevelInfo, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0), Rotate: loadDefaultLogRotation()}},
-		{"Smart Verbose enabled with defined limit", Config{Verbose: 2, SmartVerboseModeEntryLimit: 200}, LogConfig{Level: LogLevelSmart, File: "", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(200), Rotate: loadDefaultLogRotation()}},
-		{"Forward Verbose enabled and stdout", Config{Verbose: 3, LogToStdout: true}, LogConfig{Level: LogLevelDebug, File: "", ToStdout: boolPtr(true), Forward: boolPtr(true), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0), Rotate: loadDefaultLogRotation()}},
-		{"Trace Verbose enabled and file", Config{Verbose: 4, LogFile: "agent.log"}, LogConfig{Level: LogLevelTrace, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0), Rotate: loadDefaultLogRotation()}},
+		{"Verbose disabled (info level) and custom log file", Config{Verbose: 0, LogFile: "agent.log"}, LogConfig{Level: LogLevelInfo, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0)}},
+		{"Smart Verbose enabled with defined limit", Config{Verbose: 2, SmartVerboseModeEntryLimit: 200}, LogConfig{Level: LogLevelSmart, File: "", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(200)}},
+		{"Forward Verbose enabled and stdout", Config{Verbose: 3, LogToStdout: true}, LogConfig{Level: LogLevelDebug, File: "", ToStdout: boolPtr(true), Forward: boolPtr(true), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0)}},
+		{"Trace Verbose enabled and file", Config{Verbose: 4, LogFile: "agent.log"}, LogConfig{Level: LogLevelTrace, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0)}},
 	}
 
 	for i := range configs {
@@ -1190,6 +1190,8 @@ func TestLoadLogConfig_Populate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			tt.c.loadLogConfig()
+			// No log section was configured, so the platform default rotation applies.
+			tt.expectedLogConfig.Rotate = loadDefaultLogRotation()
 			assert.Equal(t, tt.expectedLogConfig, tt.c.Log)
 		})
 	}
@@ -1552,6 +1554,8 @@ func TestNrDomainForRegion(t *testing.T) {
 // rotation. Before the fix the default was only applied when the file had a
 // log section.
 func TestLoadLogConfig_DefaultRotationWithoutLogSection(t *testing.T) {
+	t.Parallel()
+
 	testCases := []struct {
 		name    string
 		yamlCfg string
@@ -1572,8 +1576,11 @@ func TestLoadLogConfig_DefaultRotationWithoutLogSection(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
 			tmp, err := createTestFile([]byte(testCase.yamlCfg))
 			require.NoError(t, err)
+
 			defer os.Remove(tmp.Name())
 
 			cfg, err := LoadConfig(tmp.Name())
@@ -1586,8 +1593,11 @@ func TestLoadLogConfig_DefaultRotationWithoutLogSection(t *testing.T) {
 }
 
 func TestLoadLogConfig_ExplicitRotationIsKeptWithoutOtherLogOptions(t *testing.T) {
+	t.Parallel()
+
 	tmp, err := createTestFile([]byte("license_key: abc123\nlog:\n  rotate:\n    max_size_mb: 10\n    max_files: 2\n"))
 	require.NoError(t, err)
+
 	defer os.Remove(tmp.Name())
 
 	cfg, err := LoadConfig(tmp.Name())
