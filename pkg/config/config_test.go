@@ -1179,10 +1179,10 @@ func TestLoadLogConfig_Populate(t *testing.T) {
 		c                 Config
 		expectedLogConfig LogConfig
 	}{
-		{"Verbose disabled (info level) and custom log file", Config{Verbose: 0, LogFile: "agent.log"}, LogConfig{Level: LogLevelInfo, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0)}},
-		{"Smart Verbose enabled with defined limit", Config{Verbose: 2, SmartVerboseModeEntryLimit: 200}, LogConfig{Level: LogLevelSmart, File: "", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(200)}},
-		{"Forward Verbose enabled and stdout", Config{Verbose: 3, LogToStdout: true}, LogConfig{Level: LogLevelDebug, File: "", ToStdout: boolPtr(true), Forward: boolPtr(true), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0)}},
-		{"Trace Verbose enabled and file", Config{Verbose: 4, LogFile: "agent.log"}, LogConfig{Level: LogLevelTrace, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0)}},
+		{"Verbose disabled (info level) and custom log file", Config{Verbose: 0, LogFile: "agent.log"}, LogConfig{Level: LogLevelInfo, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0), Rotate: loadDefaultLogRotation()}},
+		{"Smart Verbose enabled with defined limit", Config{Verbose: 2, SmartVerboseModeEntryLimit: 200}, LogConfig{Level: LogLevelSmart, File: "", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(200), Rotate: loadDefaultLogRotation()}},
+		{"Forward Verbose enabled and stdout", Config{Verbose: 3, LogToStdout: true}, LogConfig{Level: LogLevelDebug, File: "", ToStdout: boolPtr(true), Forward: boolPtr(true), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0), Rotate: loadDefaultLogRotation()}},
+		{"Trace Verbose enabled and file", Config{Verbose: 4, LogFile: "agent.log"}, LogConfig{Level: LogLevelTrace, File: "agent.log", ToStdout: boolPtr(false), Forward: boolPtr(false), ExcludeFilters: LogFilters{"traces": []interface{}{"supervisor", "feature", "process"}, "component": []interface{}{"integration-errors"}}, SmartLevelEntryLimit: intPtr(0), Rotate: loadDefaultLogRotation()}},
 	}
 
 	for i := range configs {
@@ -1546,4 +1546,54 @@ func TestNrDomainForRegion(t *testing.T) {
 			assert.Equal(t, tc.want, nrDomainForRegion(tc.prefix))
 		})
 	}
+}
+
+// A config without a log section must still get the platform default log
+// rotation. Before the fix the default was only applied when the file had a
+// log section.
+func TestLoadLogConfig_DefaultRotationWithoutLogSection(t *testing.T) {
+	testCases := []struct {
+		name    string
+		yamlCfg string
+	}{
+		{
+			name:    "OnlyLicenseKey",
+			yamlCfg: "license_key: abc123\n",
+		},
+		{
+			name:    "LicenseKeyAndLegacyLogOptions",
+			yamlCfg: "license_key: abc123\nlog_format: json\n",
+		},
+		{
+			name:    "WithLogSectionWithoutRotate",
+			yamlCfg: "license_key: abc123\nlog:\n  level: info\n",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			tmp, err := createTestFile([]byte(testCase.yamlCfg))
+			require.NoError(t, err)
+			defer os.Remove(tmp.Name())
+
+			cfg, err := LoadConfig(tmp.Name())
+			require.NoError(t, err)
+
+			assert.True(t, cfg.Log.Rotate.IsSet())
+			assert.Equal(t, loadDefaultLogRotation(), cfg.Log.Rotate)
+		})
+	}
+}
+
+func TestLoadLogConfig_ExplicitRotationIsKeptWithoutOtherLogOptions(t *testing.T) {
+	tmp, err := createTestFile([]byte("license_key: abc123\nlog:\n  rotate:\n    max_size_mb: 10\n    max_files: 2\n"))
+	require.NoError(t, err)
+	defer os.Remove(tmp.Name())
+
+	cfg, err := LoadConfig(tmp.Name())
+	require.NoError(t, err)
+
+	require.True(t, cfg.Log.Rotate.IsSet())
+	assert.Equal(t, 10, *cfg.Log.Rotate.MaxSizeMb)
+	assert.Equal(t, 2, cfg.Log.Rotate.MaxFiles)
 }

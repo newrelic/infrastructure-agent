@@ -1529,6 +1529,12 @@ func (config *Config) loadLogConfig() {
 	// populate LogConfig object from old configuration options
 	if reflect.DeepEqual(config.Log, LogConfig{}) {
 		config.populateLogConfig()
+		// populateLogConfig doesn't set the rotation, so apply the platform
+		// default here too. Otherwise a config without a log section never
+		// rotates, which on Windows lets the log grow without a limit.
+		if !config.Log.Rotate.IsSet() {
+			config.Log.Rotate = loadDefaultLogRotation()
+		}
 		return
 	}
 

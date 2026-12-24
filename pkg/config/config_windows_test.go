@@ -125,3 +125,25 @@ func Test_ParseLogConfigRule_EnvVar(t *testing.T) {
 	}
 	assert.EqualValues(t, expected, cfg.Log)
 }
+
+// A config that only has license_key must get the Windows default log
+// rotation (100 MiB, 5 files, compressed), as the v1.36.0 release notes say.
+func TestDefaultLogRotationWithOnlyLicenseKey(t *testing.T) {
+	f, err := ioutil.TempFile("", "default_rotation_test")
+	assert.NoError(t, err)
+	defer os.Remove(f.Name())
+
+	_, err = f.WriteString("license_key: abc123\n")
+	assert.NoError(t, err)
+	assert.NoError(t, f.Close())
+
+	cfg, err := LoadConfig(f.Name())
+	assert.NoError(t, err)
+
+	if assert.NotNil(t, cfg.Log.Rotate.MaxSizeMb) {
+		assert.Equal(t, 100, *cfg.Log.Rotate.MaxSizeMb)
+	}
+	assert.Equal(t, 5, cfg.Log.Rotate.MaxFiles)
+	assert.True(t, cfg.Log.Rotate.CompressionEnabled)
+	assert.True(t, cfg.Log.Rotate.IsEnabled())
+}
